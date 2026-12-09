@@ -1,0 +1,316 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HujjatQidiruv — Hujjatlar ichidan ma'no bo'yicha qidiruv</title>
+    <link rel="stylesheet" href="{% static 'search_app/css/style.css' %}">
+</head>
+<body>
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a href="/" class="brand">
+                <span class="brand-icon" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <circle cx="11.5" cy="14.5" r="2.5"/>
+                        <line x1="13.5" y1="16.5" x2="16" y2="19"/>
+                    </svg>
+                </span>
+                <div>
+                    <span class="brand-title">HujjatQidiruv</span>
+                    <span class="brand-sub">O'zbek tilidagi PDF hujjatlardan ma'no bo'yicha qidiruv</span>
+                </div>
+            </a>
+
+            <div class="corpus-stats" id="corpusStats">
+                <span class="stat-pill">
+                    <strong id="statReadyDocs">{{ stats.ready_documents }}</strong> / <span id="statTotalDocs">{{ stats.total_documents }}</span> hujjat tayyor
+                </span>
+                <span class="stat-pill">
+                    <strong id="statTotalPages">{{ stats.total_pages }}</strong> sahifa
+                </span>
+                <span class="stat-pill">
+                    <strong id="statTotalChunks">{{ stats.total_chunks }}</strong> matn bo'lagi
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <main class="container main-content">
+        <!-- Markaziy qidiruv bo'limi -->
+        <section class="search-hero" aria-label="Ma'no bo'yicha qidiruv">
+            <h1 class="hero-title">Hujjatlar ichidan ma'no bo'yicha qidiring</h1>
+            <p class="hero-subtitle">
+                So'z, ibora yoki savol yozing — tizim matnda aynan shu so'zlar bo'lmasa ham, ma'no jihatidan eng yaqin 10 ta joyni topadi.
+            </p>
+
+            <form id="searchForm" class="search-form" action="/" method="get">
+                <div class="search-input-wrap">
+                    <span class="search-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"/>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                    </span>
+                    <input
+                        type="text"
+                        id="searchInput"
+                        name="q"
+                        value="{{ query }}"
+                        placeholder="Masalan: ish haqi qanday hisoblanadi..."
+                        autocomplete="off"
+                        required
+                    >
+                    <button type="submit" id="searchBtn" class="btn btn-primary">
+                        Qidirish
+                    </button>
+                </div>
+
+                <div class="search-controls">
+                    <div class="control-group">
+                        <label for="docFilter">Hujjat bo'yicha filtr:</label>
+                        <select id="docFilter" name="doc">
+                            <option value="">Barcha tayyor hujjatlar</option>
+                            {% for doc in documents %}
+                                {% if doc.status == 'ready' %}
+                                <option value="{{ doc.id }}" {% if selected_doc_id == doc.id %}selected{% endif %}>
+                                    {{ doc.original_filename }} ({{ doc.page_count }} sahifa)
+                                </option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="control-group">
+                        <label for="modeSelect">Qidiruv rejimi:</label>
+                        <select id="modeSelect" name="mode">
+                            <option value="semantic" {% if mode == 'semantic' %}selected{% endif %}>
+                                Ma'no bo'yicha (Semantik)
+                            </option>
+                            <option value="hybrid" {% if mode == 'hybrid' %}selected{% endif %}>
+                                Gibrid (Ma'no + kalit so'z)
+                            </option>
+                        </select>
+                    </div>
+                </div>
+            </form>
+
+            <div class="example-queries" aria-label="Namuna so'rovlar">
+                <span class="example-label">Namuna so'rovlar:</span>
+                <button type="button" class="chip" data-query="ish haqi qanday hisoblanadi">ish haqi qanday hisoblanadi</button>
+                <button type="button" class="chip" data-query="yillik dam olish kunlari muddati">yillik dam olish kunlari muddati</button>
+                <button type="button" class="chip" data-query="parol xavfsizligi qoidalari">parol xavfsizligi qoidalari</button>
+                <button type="button" class="chip" data-query="soliq imtiyozlari kimga beriladi">soliq imtiyozlari kimga beriladi</button>
+                <button type="button" class="chip" data-query="shartnomani bekor qilish tartibi">shartnomani bekor qilish tartibi</button>
+            </div>
+        </section>
+
+        <!-- Xabarnoma (Toast/Banner) -->
+        <div id="alertBox" class="alert-box hidden" role="alert"></div>
+
+        <!-- Qidiruv natijalari -->
+        <section id="resultsSection" class="results-section {% if not search_response %}hidden{% endif %}" aria-live="polite">
+            <div class="section-header">
+                <div>
+                    <h2 class="section-title">Qidiruv natijalari</h2>
+                    <p class="section-meta" id="resultsMeta">
+                        {% if search_response %}
+                            "{{ search_response.query }}" so'rovi bo'yicha
+                            <strong>{{ search_response.results|length }}</strong> ta eng yaqin natija ·
+                            {{ search_response.searched_documents }} ta hujjat ({{ search_response.searched_chunks }} bo'lak) ichidan
+                            {{ search_response.elapsed_ms }} ms da topildi
+                        {% endif %}
+                    </p>
+                </div>
+                <div class="highlight-legend" aria-label="Ajratib ko'rsatish izohi">
+                    <span class="legend-item"><mark class="hl-direct">So'rovdagi so'z</mark></span>
+                    <span class="legend-item"><mark class="hl-related">Ma'nodosh so'z</mark></span>
+                    <span class="legend-item"><mark class="hl-sentence">Eng yaqin jumla</mark></span>
+                </div>
+            </div>
+
+            <div id="resultsList" class="results-list">
+                {% if search_response %}
+                    {% if search_response.results %}
+                        {% for item in search_response.results %}
+                        <article class="result-card">
+                            <div class="result-top">
+                                <div class="result-source">
+                                    <span class="rank-badge">#{{ item.rank }}</span>
+                                    <span class="doc-name" title="{{ item.filename }}">{{ item.filename }}</span>
+                                    <span class="page-badge">{{ item.page_number }}-sahifa</span>
+                                </div>
+                                <div class="similarity-box" title="Xom kosinus o'xshashligi: {{ item.raw_cosine }}">
+                                    <div class="sim-label-row">
+                                        <span class="sim-text">O'xshashlik</span>
+                                        <strong class="sim-pct {% if item.similarity_percent >= 70 %}sim-high{% elif item.similarity_percent >= 45 %}sim-mid{% else %}sim-low{% endif %}">
+                                            {{ item.similarity_percent }}%
+                                        </strong>
+                                    </div>
+                                    <div class="sim-bar">
+                                        <div class="sim-bar-fill {% if item.similarity_percent >= 70 %}sim-high{% elif item.similarity_percent >= 45 %}sim-mid{% else %}sim-low{% endif %}" style="width: {{ item.similarity_percent|stringformat:'.1f' }}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <p class="result-snippet">{{ item.highlighted_snippet|safe }}</p>
+
+                            <div class="result-actions">
+                                <button
+                                    type="button"
+                                    class="btn-link view-page-btn"
+                                    data-doc-id="{{ item.document_id }}"
+                                    data-page="{{ item.page_number }}"
+                                    data-snippet="{{ item.snippet|escape }}"
+                                >
+                                    To'liq sahifani ko'rish
+                                </button>
+                                <a
+                                    href="/documents/{{ item.document_id }}/file/#page={{ item.page_number }}"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="btn-link"
+                                >
+                                    PDF da ochish ({{ item.page_number }}-sahifa) ↗
+                                </a>
+                                <span class="raw-score">cos: {{ item.raw_cosine }}</span>
+                            </div>
+                        </article>
+                        {% endfor %}
+                    {% else %}
+                        <div class="empty-state">
+                            <p>Natija topilmadi. Avval kamida bitta PDF hujjat yuklang va uning "Qidiruvga tayyor" holatiga o'tishini kuting.</p>
+                        </div>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </section>
+
+        <!-- Hujjatlar boshqaruvi -->
+        <section class="documents-section" aria-label="Yuklangan hujjatlar">
+            <div class="section-header">
+                <div>
+                    <h2 class="section-title">Yuklangan hujjatlar</h2>
+                    <p class="section-meta">
+                        PDF formatidagi kitob va qo'llanmalarni yuklang (maksimal {{ max_pdf_size_mb }} MB). Har bir fayl fon rejimida tahlil qilinadi.
+                    </p>
+                </div>
+            </div>
+
+            <div class="upload-zone" id="uploadZone">
+                <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" multiple hidden>
+                <div class="upload-zone-inner">
+                    <div class="upload-icon" aria-hidden="true">
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="17 8 12 3 7 8"/>
+                            <line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                    </div>
+                    <div class="upload-text">
+                        <strong>PDF fayllarni shu yerga tashlang</strong> yoki
+                        <button type="button" id="pickFilesBtn" class="btn-inline">kompyuterdan tanlang</button>
+                    </div>
+                    <p class="upload-hint">Bir vaqtning o'zida bir nechta PDF fayl yuklash mumkin (5–100+ sahifa)</p>
+                </div>
+            </div>
+
+            <div id="documentsList" class="documents-list">
+                {% if documents %}
+                    {% for doc in documents %}
+                    <div class="doc-row" data-doc-id="{{ doc.id }}" data-status="{{ doc.status }}">
+                        <div class="doc-info">
+                            <div class="doc-title-line">
+                                <span class="pdf-tag">PDF</span>
+                                <a href="/documents/{{ doc.id }}/file/" target="_blank" rel="noopener" class="doc-filename" title="{{ doc.original_filename }}">
+                                    {{ doc.original_filename }}
+                                </a>
+                            </div>
+                            <div class="doc-meta-line">
+                                <span>{{ doc.file_size|filesizeformat }}</span>
+                                {% if doc.page_count > 0 %}
+                                    <span>· {{ doc.page_count }} sahifa</span>
+                                {% endif %}
+                                {% if doc.chunk_count > 0 %}
+                                    <span>· {{ doc.chunk_count }} bo'lak</span>
+                                {% endif %}
+                                {% if doc.empty_pages_count > 0 and doc.status == 'ready' %}
+                                    <span class="warn-note">· {{ doc.empty_pages_count }} ta matnsiz sahifa</span>
+                                {% endif %}
+                            </div>
+                            {% if doc.status == 'processing' %}
+                            <div class="doc-progress-wrap">
+                                <div class="doc-progress-bar">
+                                    <div class="doc-progress-fill" style="width: {{ doc.progress_percent }}%"></div>
+                                </div>
+                                <span class="doc-progress-text">{{ doc.indexed_pages }} / {{ doc.page_count|default:"?" }} sahifa</span>
+                            </div>
+                            {% endif %}
+                            {% if doc.error_message %}
+                            <div class="doc-error-msg">{{ doc.error_message }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="doc-right">
+                            <span class="status-badge status-{{ doc.status }}">
+                                {{ doc.get_status_display }}
+                            </span>
+                            {% if doc.status == 'error' %}
+                            <button type="button" class="btn btn-sm btn-secondary reindex-btn" data-doc-id="{{ doc.id }}">
+                                Qayta urinish
+                            </button>
+                            {% endif %}
+                            <button type="button" class="btn btn-sm btn-danger delete-btn" data-doc-id="{{ doc.id }}" data-filename="{{ doc.original_filename }}">
+                                O'chirish
+                            </button>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="empty-state">
+                        <p>Hozircha birorta ham PDF hujjat yuklanmagan. Qidiruvni boshlash uchun yuqoridan PDF fayl yuklang.</p>
+                    </div>
+                {% endif %}
+            </div>
+        </section>
+    </main>
+
+    <!-- To'liq sahifa ko'rish modali -->
+    <div id="pageModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-backdrop" id="modalBackdrop"></div>
+        <div class="modal-dialog">
+            <div class="modal-header">
+                <div>
+                    <h3 id="modalTitle">Sahifa matni</h3>
+                    <p id="modalSubtitle" class="modal-subtitle"></p>
+                </div>
+                <button type="button" id="closeModalBtn" class="modal-close" aria-label="Yopish">&times;</button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                Yuklanmoqda...
+            </div>
+            <div class="modal-footer">
+                <a id="modalPdfLink" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+                    PDF faylda ochish ↗
+                </a>
+                <button type="button" id="closeModalFooterBtn" class="btn btn-secondary btn-sm">Yopish</button>
+            </div>
+        </div>
+    </div>
+
+    <footer class="footer">
+        <div class="container footer-inner">
+            <span>HujjatQidiruv · Ochiq manbali lokal semantik qidiruv tizimi</span>
+            <span>Model: <code>{{ model_name }}</code> · {{ db_backend_label }}</span>
+        </div>
+    </footer>
+
+    <script>
+        window.CSRF_TOKEN = "{{ csrf_token }}";
+    </script>
+    <script src="{% static 'search_app/js/app.js' %}"></script>
+</body>
+</html>
