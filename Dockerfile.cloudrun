@@ -1,0 +1,43 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/app/.cache/huggingface \
+    DB_BACKEND=sqlite \
+    SQLITE_PATH=/app/data/db.sqlite3 \
+    EMBEDDING_MODEL=intfloat/multilingual-e5-base \
+    PRELOAD_MODEL=True \
+    DJANGO_DEBUG=False \
+    DJANGO_ALLOWED_HOSTS=* \
+    PORT=8080
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 \
+    fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+# CPU-only PyTorch to keep the Cloud Run image lean
+RUN pip install --upgrade pip && \
+    pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY . .
+
+RUN chmod +x /app/entrypoint.sh && \
+    mkdir -p /app/media/documents /app/staticfiles /app/.cache/huggingface /app/data
+
+# Pre-download embedding model, collect static files, and pre-index the 6 Uzbek
+# sample manuals during image build so Cloud Run cold starts are fast and ready
+# to search immediately.
+RUN python manage.py collectstatic --noinput && \
+    python manage.py migrate --noinput && \
+    python manage.py load_samples
+
+EXPOSE 8080
+
+ENTRYPOINT ["/app/entrypoint.sh"]
