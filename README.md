@@ -4,6 +4,8 @@
 
 Ilova **to'liq ochiq manbali (open-source)** model va kutubxonalarga tayanadi — **hech qanday pullik API kaliti talab qilinmaydi** va barcha hujjatlar serverning o'zida lokal qayta ishlanadi.
 
+**Jonli demo (Google Cloud Run):** https://hujjat-qidiruv-p24olx43ea-as.a.run.app
+
 ![Asosiy sahifa va yuklangan hujjatlar ro'yxati](docs/screenshots/00_asosiy_sahifa_va_hujjatlar.png)
 
 ---
