@@ -184,3 +184,68 @@ class SemanticSearchIntegrationTests(TestCase):
         health = self.client.get("/api/health/")
         self.assertEqual(health.status_code, 200)
         self.assertEqual(health.json()["status"], "ok")
+
+    @patch("search_app.services.indexer.BackgroundIndexer.notify")
+    @patch("search_app.services.indexer.EmbeddingService.get_instance")
+    @patch("search_app.services.search.EmbeddingService.get_instance")
+    def test_session_privacy_isolation(
+        self,
+        mock_search_embedder,
+        mock_index_embedder,
+        mock_notify,
+    ) -> None:
+        mock_search_embedder.return_value = self.fake_embedder
+        mock_index_embedder.return_value = self.fake_embedder
+
+        client_a = Client()
+        client_b = Client()
+
+        # Create a shared sample document
+        sample_pdf = _make_pdf_bytes(["Umumiy namuna hujjat maosh haqida."])
+        sample_doc = Document.objects.create(
+            title="namuna",
+            original_filename="namuna.pdf",
+            file=SimpleUploadedFile("namuna.pdf", sample_pdf, content_type="application/pdf"),
+            file_size=len(sample_pdf),
+            file_hash="samplehash123",
+            session_key="",
+            is_sample=True,
+            status=Document.Status.PENDING,
+        )
+        self.assertTrue(index_document(sample_doc.id))
+
+        # Session A uploads a private PDF
+        private_pdf = _make_pdf_bytes(["Maxfiy shaxsiy hujjat: parol va 2FA talablari."])
+        resp_a = client_a.post(
+            "/api/documents/upload/",
+            {"files": SimpleUploadedFile("maxfiy_a.pdf", private_pdf, content_type="application/pdf")},
+        )
+        self.assertEqual(resp_a.status_code, 201)
+        doc_a_id = resp_a.json()["uploaded"][0]["id"]
+        self.assertTrue(index_document(doc_a_id))
+
+        # Session A sees both its private doc and the sample doc
+        docs_a = [d["id"] for d in client_a.get("/api/documents/").json()["documents"]]
+        self.assertIn(doc_a_id, docs_a)
+        self.assertIn(sample_doc.id, docs_a)
+
+        # Session B must NOT see, search, download, preview, or delete Session A's private doc
+        docs_b = [d["id"] for d in client_b.get("/api/documents/").json()["documents"]]
+        self.assertNotIn(doc_a_id, docs_b)
+        self.assertIn(sample_doc.id, docs_b)
+
+        search_b = client_b.get("/api/search/", {"q": "parol 2FA"}).json()["results"]
+        self.assertTrue(all(r["document_id"] != doc_a_id for r in search_b))
+
+        self.assertEqual(client_b.get(f"/documents/{doc_a_id}/file/").status_code, 404)
+        self.assertEqual(client_b.get(f"/api/documents/{doc_a_id}/pages/1/").status_code, 404)
+        self.assertEqual(client_b.delete(f"/api/documents/{doc_a_id}/").status_code, 404)
+
+        # Session A hiding the shared sample must NOT affect Session B
+        del_sample = client_a.delete(f"/api/documents/{sample_doc.id}/")
+        self.assertEqual(del_sample.status_code, 200)
+        docs_a_after = [d["id"] for d in client_a.get("/api/documents/").json()["documents"]]
+        docs_b_after = [d["id"] for d in client_b.get("/api/documents/").json()["documents"]]
+        self.assertNotIn(sample_doc.id, docs_a_after)
+        self.assertIn(sample_doc.id, docs_b_after)
+

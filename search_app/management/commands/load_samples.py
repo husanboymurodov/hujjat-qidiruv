@@ -39,7 +39,7 @@ class Command(BaseCommand):
 
         for pdf_path in pdf_files:
             digest = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
-            if Document.objects.filter(file_hash=digest).exists():
+            if Document.objects.filter(file_hash=digest, is_sample=True).exists():
                 self.stdout.write(f"Allaqachon mavjud, o'tkazib yuborildi: {pdf_path.name}")
                 continue
 
@@ -51,6 +51,8 @@ class Command(BaseCommand):
                     file=File(fh, name=pdf_path.name),
                     file_size=pdf_path.stat().st_size,
                     file_hash=digest,
+                    session_key="",
+                    is_sample=True,
                     status=Document.Status.PENDING,
                 )
             self.stdout.write(f"Indekslanmoqda: {pdf_path.name} ...")

@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from django.conf import settings
-from django.db.models import Sum
+from django.db.models import Q, QuerySet, Sum
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -19,8 +19,30 @@ from search_app.services.indexer import BackgroundIndexer
 from search_app.services.search import search_documents
 
 
-def _corpus_stats() -> dict:
-    docs = Document.objects.all()
+def _ensure_session_key(request: HttpRequest) -> str:
+    """Guarantee every browser visitor has a unique isolated Django session key."""
+    if not request.session.session_key:
+        request.session.create()
+    return request.session.session_key or ""
+
+
+def _hidden_sample_ids(request: HttpRequest) -> set[int]:
+    raw = request.session.get("hidden_sample_ids", [])
+    return {int(x) for x in raw if str(x).isdigit()}
+
+
+def _visible_documents_qs(request: HttpRequest) -> QuerySet[Document]:
+    """Return only this session's private documents plus non-hidden demo samples."""
+    session_key = _ensure_session_key(request)
+    hidden = _hidden_sample_ids(request)
+    return Document.objects.filter(
+        Q(session_key=session_key, is_sample=False)
+        | (Q(is_sample=True) & ~Q(pk__in=hidden))
+    )
+
+
+def _corpus_stats(docs_qs: QuerySet[Document] | None = None) -> dict:
+    docs = docs_qs if docs_qs is not None else Document.objects.all()
     ready_docs = docs.filter(status=Document.Status.READY)
     agg = ready_docs.aggregate(
         total_pages=Sum("page_count"),
@@ -49,13 +71,17 @@ def _parse_doc_filter(raw_value: str | None) -> int | None:
 
 @require_GET
 def index_view(request: HttpRequest) -> HttpResponse:
-    """Main Uzbek interface with centered search and document manager."""
+    """Main Uzbek interface with centered search and per-session document manager."""
+    session_key = _ensure_session_key(request)
+    hidden_samples = _hidden_sample_ids(request)
+    visible_qs = _visible_documents_qs(request)
+
     query = request.GET.get("q", "").strip()
     mode = request.GET.get("mode", "semantic")
     doc_filter = _parse_doc_filter(request.GET.get("doc"))
 
-    documents = list(Document.objects.all())
-    stats = _corpus_stats()
+    documents = list(visible_qs)
+    stats = _corpus_stats(visible_qs)
     search_response = None
 
     if query:
@@ -63,6 +89,8 @@ def index_view(request: HttpRequest) -> HttpResponse:
             query,
             document_id=doc_filter,
             mode=mode,
+            session_key=session_key,
+            hidden_sample_ids=hidden_samples,
         )
 
     context = {
@@ -99,19 +127,22 @@ def health_api(request: HttpRequest) -> JsonResponse:
 
 @require_GET
 def documents_list_api(request: HttpRequest) -> JsonResponse:
-    """Return all uploaded documents with live readiness and progress info."""
-    docs = [doc.to_dict() for doc in Document.objects.all()]
+    """Return this session's documents with live readiness and progress info."""
+    visible_qs = _visible_documents_qs(request)
+    docs = [doc.to_dict() for doc in visible_qs]
     return JsonResponse(
         {
             "documents": docs,
-            "stats": _corpus_stats(),
+            "stats": _corpus_stats(visible_qs),
         }
     )
 
 
 @require_POST
 def document_upload_api(request: HttpRequest) -> JsonResponse:
-    """Upload one or more PDF files and queue them for background indexing."""
+    """Upload one or more PDF files into the current private session."""
+    session_key = _ensure_session_key(request)
+    visible_qs = _visible_documents_qs(request)
     uploaded_files = request.FILES.getlist("files") or request.FILES.getlist("file")
     if not uploaded_files:
         return JsonResponse(
@@ -155,7 +186,7 @@ def document_upload_api(request: HttpRequest) -> JsonResponse:
             continue
 
         digest = hasher.hexdigest()
-        existing = Document.objects.filter(file_hash=digest).first()
+        existing = visible_qs.filter(file_hash=digest).first()
         if existing is not None:
             errors.append(
                 f"'{filename}': bu hujjat avval yuklangan ('{existing.original_filename}')."
@@ -169,6 +200,8 @@ def document_upload_api(request: HttpRequest) -> JsonResponse:
             file=uploaded,
             file_size=uploaded.size,
             file_hash=digest,
+            session_key=session_key,
+            is_sample=False,
             status=Document.Status.PENDING,
         )
         created_docs.append(doc.to_dict())
@@ -181,7 +214,7 @@ def document_upload_api(request: HttpRequest) -> JsonResponse:
         {
             "uploaded": created_docs,
             "errors": errors,
-            "stats": _corpus_stats(),
+            "stats": _corpus_stats(_visible_documents_qs(request)),
         },
         status=status_code,
     )
@@ -189,38 +222,54 @@ def document_upload_api(request: HttpRequest) -> JsonResponse:
 
 @require_http_methods(["DELETE", "POST"])
 def document_delete_api(request: HttpRequest, doc_id: int) -> JsonResponse:
-    """Delete a document, its database chunks/pages, and its PDF file on disk."""
-    doc = get_object_or_404(Document, pk=doc_id)
-    file_path = doc.file.path if doc.file else None
+    """Delete a private session document, or hide a shared sample for this session only."""
+    visible_qs = _visible_documents_qs(request)
+    doc = get_object_or_404(visible_qs, pk=doc_id)
     filename = doc.original_filename
-    doc.delete()
 
-    if file_path and os.path.exists(file_path):
-        try:
-            os.remove(file_path)
-        except OSError:
-            pass
+    if doc.is_sample:
+        # Hide sample document for this visitor's session without affecting others
+        hidden = _hidden_sample_ids(request)
+        hidden.add(doc.id)
+        request.session["hidden_sample_ids"] = sorted(hidden)
+        request.session.modified = True
+    else:
+        file_path = doc.file.path if doc.file else None
+        doc.delete()
+        if file_path and os.path.exists(file_path):
+            try:
+                os.remove(file_path)
+            except OSError:
+                pass
 
     return JsonResponse(
         {
             "deleted": True,
             "id": doc_id,
             "filename": filename,
-            "stats": _corpus_stats(),
+            "stats": _corpus_stats(_visible_documents_qs(request)),
         }
     )
 
 
 @require_POST
 def document_reindex_api(request: HttpRequest, doc_id: int) -> JsonResponse:
-    """Re-queue an errored or existing document for indexing."""
-    doc = get_object_or_404(Document, pk=doc_id)
+    """Re-queue an errored or existing private session document for indexing."""
+    session_key = _ensure_session_key(request)
+    doc = get_object_or_404(
+        Document, pk=doc_id, session_key=session_key, is_sample=False
+    )
     doc.status = Document.Status.PENDING
     doc.indexed_pages = 0
     doc.error_message = ""
     doc.save(update_fields=["status", "indexed_pages", "error_message", "updated_at"])
     BackgroundIndexer.get_instance().notify()
-    return JsonResponse({"document": doc.to_dict(), "stats": _corpus_stats()})
+    return JsonResponse(
+        {
+            "document": doc.to_dict(),
+            "stats": _corpus_stats(_visible_documents_qs(request)),
+        }
+    )
 
 
 @require_GET
@@ -228,9 +277,11 @@ def document_page_detail_api(
     request: HttpRequest, doc_id: int, page_number: int
 ) -> JsonResponse:
     """Return full extracted text of a specific page for context preview."""
+    visible_qs = _visible_documents_qs(request)
+    doc = get_object_or_404(visible_qs, pk=doc_id)
     page = get_object_or_404(
         DocumentPage.objects.select_related("document"),
-        document_id=doc_id,
+        document=doc,
         page_number=page_number,
     )
     query = request.GET.get("q", "").strip()
@@ -261,7 +312,8 @@ def document_page_detail_api(
 @require_GET
 def document_file_view(request: HttpRequest, doc_id: int) -> FileResponse:
     """Serve the uploaded PDF inline so browsers can jump straight to #page=N."""
-    doc = get_object_or_404(Document, pk=doc_id)
+    visible_qs = _visible_documents_qs(request)
+    doc = get_object_or_404(visible_qs, pk=doc_id)
     if not doc.file or not os.path.exists(doc.file.path):
         raise Http404("PDF fayl serverda topilmadi.")
 
@@ -279,6 +331,8 @@ def document_file_view(request: HttpRequest, doc_id: int) -> FileResponse:
 @require_GET
 def search_api(request: HttpRequest) -> JsonResponse:
     """JSON semantic/hybrid search endpoint returning up to 10 closest results."""
+    session_key = _ensure_session_key(request)
+    hidden_samples = _hidden_sample_ids(request)
     query = request.GET.get("q", "").strip()
     if not query:
         return JsonResponse(
@@ -293,6 +347,8 @@ def search_api(request: HttpRequest) -> JsonResponse:
         query,
         document_id=doc_filter,
         mode=mode,
+        session_key=session_key,
+        hidden_sample_ids=hidden_samples,
     )
 
     return JsonResponse(

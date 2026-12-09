@@ -25,6 +25,8 @@ class Document(models.Model):
     file = models.FileField(upload_to="documents/")
     file_size = models.PositiveBigIntegerField(default=0)
     file_hash = models.CharField(max_length=64, db_index=True, blank=True)
+    session_key = models.CharField(max_length=64, db_index=True, blank=True, default="")
+    is_sample = models.BooleanField(default=False, db_index=True)
 
     page_count = models.PositiveIntegerField(default=0)
     indexed_pages = models.PositiveIntegerField(default=0)
@@ -71,6 +73,7 @@ class Document(models.Model):
             "is_ready": self.status == self.Status.READY,
             "progress_percent": self.progress_percent,
             "error_message": self.error_message,
+            "is_sample": self.is_sample,
             "created_at": self.created_at.isoformat(),
         }
 

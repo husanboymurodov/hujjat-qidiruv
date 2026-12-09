@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from django.conf import settings
+from django.db.models import Q
 
 if settings.DB_BACKEND == "postgres":
     from django.contrib.postgres.search import TrigramWordSimilarity
@@ -91,6 +92,8 @@ def search_documents(
     top_k: int | None = None,
     document_id: int | None = None,
     mode: str = "semantic",
+    session_key: str | None = None,
+    hidden_sample_ids: set[int] | None = None,
 ) -> SearchResponse:
     """Find the top-K most semantically similar passages across ready PDFs.
 
@@ -106,6 +109,12 @@ def search_documents(
     search_mode = "hybrid" if mode == "hybrid" else "semantic"
 
     ready_docs_qs = Document.objects.filter(status=Document.Status.READY)
+    if session_key is not None:
+        hidden = hidden_sample_ids or set()
+        visibility = Q(session_key=session_key, is_sample=False) | (
+            Q(is_sample=True) & ~Q(pk__in=hidden)
+        )
+        ready_docs_qs = ready_docs_qs.filter(visibility)
     if document_id is not None:
         ready_docs_qs = ready_docs_qs.filter(pk=document_id)
 
