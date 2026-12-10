@@ -37,7 +37,7 @@ steps:
       - "--max-instances=2"
       - "--cpu-boost"
       - "--no-cpu-throttling"
-      - "--set-env-vars=DB_BACKEND=sqlite,EMBEDDING_BACKEND=onnx,RERANKER_ENABLED=True,OCR_ENABLED=True,PRELOAD_MODEL=False,DJANGO_DEBUG=False"
+      - "--set-env-vars=DB_BACKEND=sqlite,EMBEDDING_BACKEND=onnx,RERANKER_ENABLED=True,OCR_ENABLED=True,PRELOAD_MODEL=True,DJANGO_DEBUG=False"
       - "--quiet"
 
 images:

@@ -11,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     RERANKER_ENABLED=True \
     RERANKER_MODEL=cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 \
     OCR_ENABLED=True \
-    PRELOAD_MODEL=False \
+    PRELOAD_MODEL=True \
     DJANGO_DEBUG=False \
     DJANGO_ALLOWED_HOSTS=* \
     PORT=8080
@@ -28,9 +28,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
-# CPU-only PyTorch to keep the Cloud Run image lean
+# CPU-only PyTorch (>=2.6 required by optimum/onnxruntime) to keep the Cloud Run image lean
 RUN pip install --upgrade pip && \
-    pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+    pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6.0,<3.0.0"
 
 COPY requirements.txt .
 RUN pip install -r requirements.txt
@@ -41,12 +41,12 @@ RUN chmod +x /app/entrypoint.sh && \
     mkdir -p /app/media/documents /app/staticfiles /app/.cache/huggingface /app/data
 
 # Pre-download ONNX INT8 embedding + cross-encoder models, collect static files,
-# and pre-index the 7 official Stat.uz Uzbek PDFs during image build so Cloud Run
-# cold starts are fast and immediately searchable.
+# pre-index the 7 official Stat.uz Uzbek PDFs, and assert ONNX INT8 backend is active
+# during image build so Cloud Run cold starts are fast and immediately searchable.
 RUN python manage.py collectstatic --noinput && \
     python manage.py migrate --noinput && \
     python manage.py load_samples && \
-    python -c "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); os.environ['START_INDEXER_WORKER']='False'; django.setup(); from search_app.services.reranker import RerankerService; RerankerService.get_instance().load_model()"
+    python -c "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); os.environ['START_INDEXER_WORKER']='False'; django.setup(); from search_app.services.embeddings import EmbeddingService; from search_app.services.reranker import RerankerService; e = EmbeddingService.get_instance(); e.load_model(); r = RerankerService.get_instance(); r.load_model(); print(f'Verified backends: embedder={e.active_backend}, reranker={r.active_backend}'); assert e.active_backend == 'onnx-int8', f'Expected onnx-int8 embedder, got {e.active_backend}'; assert r.active_backend == 'onnx-int8', f'Expected onnx-int8 reranker, got {r.active_backend}'"
 
 EXPOSE 8080
 

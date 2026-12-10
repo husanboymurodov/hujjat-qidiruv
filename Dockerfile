@@ -18,9 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
-# Install CPU-only PyTorch first to avoid ~2.5GB of unnecessary NVIDIA CUDA libraries
+# Install CPU-only PyTorch (>=2.6 required by optimum/onnxruntime) to avoid ~2.5GB of CUDA libraries
 RUN pip install --upgrade pip && \
-    pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+    pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6.0,<3.0.0"
 
 COPY requirements.txt .
 RUN pip install -r requirements.txt
