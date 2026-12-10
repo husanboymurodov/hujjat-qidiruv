@@ -464,9 +464,9 @@ def highlight_passage(
                 seen_terms.add(norm_word)
                 matched_terms.append(raw_word)
 
-    # Pure semantic fallback: if fewer than 2 words matched directly/via synonyms,
-    # highlight the single sentence with highest vector similarity to the query.
-    if len(spans) < 2 and query_vector is not None and embedder is not None:
+    # Pure semantic fallback: ONLY when zero direct/synonym words matched
+    # (never overwrite an exact matched keyword like "soqolni"!).
+    if len(spans) == 0 and query_vector is not None and embedder is not None:
         sent_span = _pick_best_semantic_sentence_span(text, query_vector, embedder)
         if sent_span is not None:
             spans = [{"start": sent_span[0], "end": sent_span[1], "kind": "sentence"}]

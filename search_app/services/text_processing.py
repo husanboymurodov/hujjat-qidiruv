@@ -277,14 +277,15 @@ def chunk_page_text(
         else:
             raw_chunks.append(final_chunk)
 
-    # Deduplicate identical chunks (can occur when trailing overlap equals remainder)
+    # Deduplicate and skip degenerate noise chunks (e.g., standalone "1." or "6.")
     results: list[TextChunk] = []
     seen: set[str] = set()
     for content in raw_chunks:
         content = content.strip()
-        if not content:
+        if not content or content in seen:
             continue
-        if content in seen:
+        alpha_chars = sum(1 for ch in content if ch.isalpha())
+        if len(content.split()) < 4 or alpha_chars < 15:
             continue
         seen.add(content)
         results.append(

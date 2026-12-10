@@ -11,7 +11,6 @@
 
     const uploadZone = document.getElementById("uploadZone");
     const pdfFileInput = document.getElementById("pdfFileInput");
-    const pickFilesBtn = document.getElementById("pickFilesBtn");
     const documentsList = document.getElementById("documentsList");
     const alertBox = document.getElementById("alertBox");
 
@@ -311,12 +310,21 @@
         try {
             const resp = await fetch("/api/documents/upload/", {
                 method: "POST",
+                credentials: "same-origin",
                 headers: {
-                    "X-CSRFToken": getCookie("csrftoken"),
+                    "X-CSRFToken": getCookie("csrftoken") || window.CSRF_TOKEN || "",
                 },
                 body: formData,
             });
-            const data = await resp.json();
+
+            const rawText = await resp.text();
+            let data = {};
+            try {
+                data = rawText ? JSON.parse(rawText) : {};
+            } catch (_) {
+                showAlert(`Yuklashda server xatoligi (${resp.status}). Sahifani yangilab qayta urinib ko'ring.`, "error");
+                return;
+            }
 
             if (data.uploaded && data.uploaded.length) {
                 const msg = `${data.uploaded.length} ta PDF yuklandi va indekslash navbatiga qo'yildi.`;
@@ -331,6 +339,8 @@
                 showAlert(data.errors.join(" | "), "error");
             } else if (data.error) {
                 showAlert(data.error, "error");
+            } else if (!resp.ok) {
+                showAlert(`Yuklash amalga oshmadi (HTTP ${resp.status}).`, "error");
             }
         } catch (err) {
             showAlert("Faylni yuklashda tarmoq xatoligi yuz berdi.", "error");
@@ -446,17 +456,10 @@
         });
     });
 
-    pickFilesBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        pdfFileInput.click();
-    });
-
-    uploadZone.addEventListener("click", () => {
-        pdfFileInput.click();
-    });
-
     pdfFileInput.addEventListener("change", (e) => {
-        uploadFiles(e.target.files);
+        if (e.target.files && e.target.files.length) {
+            uploadFiles(e.target.files);
+        }
     });
 
     uploadZone.addEventListener("dragover", (e) => {
@@ -471,7 +474,9 @@
     uploadZone.addEventListener("drop", (e) => {
         e.preventDefault();
         uploadZone.classList.remove("drag-over");
-        uploadFiles(e.dataTransfer.files);
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+            uploadFiles(e.dataTransfer.files);
+        }
     });
 
     documentsList.addEventListener("click", (e) => {

@@ -77,7 +77,7 @@ def index_view(request: HttpRequest) -> HttpResponse:
     visible_qs = _visible_documents_qs(request)
 
     query = request.GET.get("q", "").strip()
-    mode = request.GET.get("mode", "semantic")
+    mode = request.GET.get("mode", "hybrid")
     doc_filter = _parse_doc_filter(request.GET.get("doc"))
 
     documents = list(visible_qs)
@@ -97,7 +97,7 @@ def index_view(request: HttpRequest) -> HttpResponse:
         "documents": documents,
         "stats": stats,
         "query": query,
-        "mode": "hybrid" if mode == "hybrid" else "semantic",
+        "mode": "semantic" if mode == "semantic" else "hybrid",
         "selected_doc_id": doc_filter,
         "search_response": search_response,
         "max_pdf_size_mb": settings.MAX_PDF_SIZE_MB,
@@ -340,7 +340,7 @@ def search_api(request: HttpRequest) -> JsonResponse:
             status=400,
         )
 
-    mode = request.GET.get("mode", "semantic")
+    mode = request.GET.get("mode", "hybrid")
     doc_filter = _parse_doc_filter(request.GET.get("doc"))
 
     response = search_documents(

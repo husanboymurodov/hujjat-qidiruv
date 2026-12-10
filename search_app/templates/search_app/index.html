@@ -87,11 +87,11 @@
                     <div class="control-group">
                         <label for="modeSelect">Qidiruv rejimi:</label>
                         <select id="modeSelect" name="mode">
-                            <option value="semantic" {% if mode == 'semantic' %}selected{% endif %}>
-                                Ma'no bo'yicha (Semantik)
-                            </option>
                             <option value="hybrid" {% if mode == 'hybrid' %}selected{% endif %}>
                                 Gibrid (Ma'no + kalit so'z)
+                            </option>
+                            <option value="semantic" {% if mode == 'semantic' %}selected{% endif %}>
+                                Faqat ma'no bo'yicha (Semantik)
                             </option>
                         </select>
                     </div>
@@ -176,7 +176,9 @@
                                 >
                                     PDF da ochish ({{ item.page_number }}-sahifa) ↗
                                 </a>
-                                <span class="raw-score">cos: {{ item.raw_cosine }}</span>
+                                <span class="raw-score">
+                                    cos: {{ item.raw_cosine }}{% if search_response.mode == 'hybrid' %} · leksik: {{ item.lexical_score }}%{% endif %}
+                                </span>
                             </div>
                         </article>
                         {% endfor %}
@@ -200,8 +202,8 @@
                 </div>
             </div>
 
-            <div class="upload-zone" id="uploadZone">
-                <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" multiple hidden>
+            <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" multiple class="sr-only">
+            <label for="pdfFileInput" class="upload-zone" id="uploadZone">
                 <div class="upload-zone-inner">
                     <div class="upload-icon" aria-hidden="true">
                         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -212,11 +214,11 @@
                     </div>
                     <div class="upload-text">
                         <strong>PDF fayllarni shu yerga tashlang</strong> yoki
-                        <button type="button" id="pickFilesBtn" class="btn-inline">kompyuterdan tanlang</button>
+                        <span class="btn-inline">kompyuterdan tanlang</span>
                     </div>
                     <p class="upload-hint">Bir vaqtning o'zida bir nechta PDF fayl yuklash mumkin (5–100+ sahifa)</p>
                 </div>
-            </div>
+            </label>
 
             <div id="documentsList" class="documents-list">
                 {% if documents %}

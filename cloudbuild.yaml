@@ -35,7 +35,9 @@ steps:
       - "--concurrency=20"
       - "--min-instances=0"
       - "--max-instances=2"
-      - "--set-env-vars=DB_BACKEND=sqlite,PRELOAD_MODEL=True,DJANGO_DEBUG=False"
+      - "--cpu-boost"
+      - "--no-cpu-throttling"
+      - "--set-env-vars=DB_BACKEND=sqlite,PRELOAD_MODEL=False,DJANGO_DEBUG=False"
       - "--quiet"
 
 images:

@@ -249,3 +249,40 @@ class SemanticSearchIntegrationTests(TestCase):
         self.assertNotIn(sample_doc.id, docs_a_after)
         self.assertIn(sample_doc.id, docs_b_after)
 
+    @patch("search_app.services.indexer.BackgroundIndexer.notify")
+    @patch("search_app.services.indexer.EmbeddingService.get_instance")
+    @patch("search_app.services.search.EmbeddingService.get_instance")
+    def test_default_hybrid_finds_rare_exact_uzbek_keyword(
+        self,
+        mock_search_embedder,
+        mock_index_embedder,
+        mock_notify,
+    ) -> None:
+        mock_search_embedder.return_value = self.fake_embedder
+        mock_index_embedder.return_value = self.fake_embedder
+
+        pdf_bytes = _make_pdf_bytes(
+            [
+                "1-sahifa. Umumiy qoidalar va mehnat intizomi haqida.",
+                "2-sahifa. Erkak xodimlarga ish kunlarida soqolni o'stirgan holda ishga kelish mumkin emas.",
+                "3-sahifa. Oylik maosh va mukofotlar haqida qo'shimcha ma'lumot.",
+            ]
+        )
+        upload = self.client.post(
+            "/api/documents/upload/",
+            {"files": SimpleUploadedFile("kiyinish.pdf", pdf_bytes, content_type="application/pdf")},
+        )
+        self.assertEqual(upload.status_code, 201)
+        doc_id = upload.json()["uploaded"][0]["id"]
+        self.assertTrue(index_document(doc_id))
+
+        # Default search mode (hybrid) must rank the exact rare keyword page #1
+        for query in ("soqolni", "soqol o'stirish", "soqolni o'stirgan holda ishga kelish mumkin emas"):
+            resp = self.client.get("/api/search/", {"q": query})
+            self.assertEqual(resp.status_code, 200)
+            data = resp.json()
+            self.assertEqual(data["mode"], "hybrid")
+            self.assertEqual(data["results"][0]["page_number"], 2)
+            self.assertIn("<mark", data["results"][0]["highlighted_snippet"])
+
+
