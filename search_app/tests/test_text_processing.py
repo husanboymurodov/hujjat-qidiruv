@@ -140,6 +140,23 @@ class UzbekHighlighterTests(SimpleTestCase):
         self.assertIn('<mark class="hl-related">мурожаатларни</mark>', res_c.highlighted_html)
         self.assertIn('<mark class="hl-direct">шикоятлари</mark>', res_c.highlighted_html)
 
+    def test_cross_lingual_highlighting_english_and_russian_on_uzbek(self) -> None:
+        d_en, r_en = extract_related_roots("beard dress code")
+        res_en = highlight_passage(
+            "Erkak xodimlarga soqolni o'stirgan holda ishga kelish mumkin emas.",
+            direct_roots=d_en,
+            synonym_roots=r_en,
+        )
+        self.assertIn('<mark class="hl-related">soqolni</mark>', res_en.highlighted_html)
+
+        d_ru, r_ru = extract_related_roots("как рассчитывается зарплата")
+        res_ru = highlight_passage(
+            "Oylik maoshni hisoblash tartibi va tarif stavkasi.",
+            direct_roots=d_ru,
+            synonym_roots=r_ru,
+        )
+        self.assertIn('<mark class="hl-related">maoshni</mark>', res_ru.highlighted_html)
+
     def test_escapes_html_to_prevent_xss(self) -> None:
         direct, related = extract_related_roots("maosh")
         res = highlight_passage(

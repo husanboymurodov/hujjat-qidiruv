@@ -528,6 +528,123 @@
         }
     });
 
+    // Lightweight UI language switcher (UZ default, EN, RU)
+    const UI_STRINGS = {
+        uz: {
+            brandSub: "Ko'p tilli PDF hujjatlardan ma'no va kalit so'z bo'yicha qidiruv",
+            statDocs: "hujjat tayyor",
+            statPages: "sahifa",
+            statChunks: "matn bo'lagi",
+            heroTitle: "Hujjatlar ichidan ma'no bo'yicha qidiring",
+            heroSubtitle: "Istalgan tilda (o'zbek, ingliz, rus va b.) so'z, ibora yoki savol yozing — tizim matnda aynan shu so'zlar bo'lmasa ham, ma'no va kalit so'z jihatidan eng yaqin 10 ta joyni topadi.",
+            placeholder: "Masalan: ish haqi qanday hisoblanadi / how is salary calculated...",
+            searchBtn: "Qidirish",
+            docFilterLabel: "Hujjat bo'yicha filtr:",
+            allDocsOption: "Barcha tayyor hujjatlar",
+            modeLabel: "Qidiruv rejimi:",
+            modeHybrid: "Gibrid (Ma'no + kalit so'z)",
+            modeSemantic: "Faqat ma'no bo'yicha (Semantik)",
+            rerankLabel: "Chuqur qayta saralash (Cross-Encoder)",
+            examplesLabel: "Namuna so'rovlar:",
+            resultsTitle: "Qidiruv natijalari",
+            legendDirect: "So'rovdagi so'z",
+            legendRelated: "Ma'nodosh so'z",
+            legendSentence: "Eng yaqin jumla",
+            docsTitle: "Yuklangan hujjatlar",
+            docsSubtitle: "PDF formatidagi kitob va qo'llanmalarni yuklang (maksimal 50 MB). Har bir brauzer sessiyasi alohida — yuklagan fayllaringiz faqat sizga ko'rinadi.",
+            uploadDrop: "PDF fayllarni shu yerga tashlang",
+            uploadOr: "yoki",
+            uploadPick: "kompyuterdan tanlang",
+            uploadHint: "Bir vaqtning o'zida bir nechta PDF fayl yuklash mumkin (skanerlangan PDF'lar avtomatik OCR qilinadi)",
+        },
+        en: {
+            brandSub: "Multilingual semantic & hybrid search across PDF documents",
+            statDocs: "docs ready",
+            statPages: "pages",
+            statChunks: "chunks",
+            heroTitle: "Search inside documents by meaning — in any language",
+            heroSubtitle: "Type a word, phrase, or question in Uzbek, English, Russian, or 100+ languages — the system finds the 10 closest passages across your PDFs even without exact word overlap.",
+            placeholder: "e.g., how is salary calculated / ish haqi qanday hisoblanadi...",
+            searchBtn: "Search",
+            docFilterLabel: "Filter by document:",
+            allDocsOption: "All ready documents",
+            modeLabel: "Search mode:",
+            modeHybrid: "Hybrid (Semantic + Keyword)",
+            modeSemantic: "Pure Semantic (Vectors only)",
+            rerankLabel: "Deep Reranking (Cross-Encoder)",
+            examplesLabel: "Try examples:",
+            resultsTitle: "Search Results",
+            legendDirect: "Query match",
+            legendRelated: "Related / cross-lingual term",
+            legendSentence: "Closest sentence",
+            docsTitle: "Uploaded Documents",
+            docsSubtitle: "Upload PDF manuals or books (max 50 MB). Each browser session is private — your uploaded files are visible only to you.",
+            uploadDrop: "Drop PDF files here",
+            uploadOr: "or",
+            uploadPick: "browse computer",
+            uploadHint: "Upload multiple PDFs at once (scanned PDFs are automatically processed via OCR)",
+        },
+        ru: {
+            brandSub: "Мультиязычный смысловой и гибридный поиск по PDF-документам",
+            statDocs: "документов готово",
+            statPages: "стр.",
+            statChunks: "фрагментов",
+            heroTitle: "Поиск по смыслу в документах на любом языке",
+            heroSubtitle: "Введите слово, фразу или вопрос на узбекском, русском, английском или другом языке — система найдёт 10 наиболее близких по смыслу фрагментов.",
+            placeholder: "Например: как рассчитывается зарплата / ish haqi qanday hisoblanadi...",
+            searchBtn: "Найти",
+            docFilterLabel: "Фильтр по документу:",
+            allDocsOption: "Все готовые документы",
+            modeLabel: "Режим поиска:",
+            modeHybrid: "Гибридный (Смысл + ключевые слова)",
+            modeSemantic: "Только по смыслу (Семантика)",
+            rerankLabel: "Глубокое переранжирование (Cross-Encoder)",
+            examplesLabel: "Примеры запросов:",
+            resultsTitle: "Результаты поиска",
+            legendDirect: "Слово запроса",
+            legendRelated: "Синоним / перевод",
+            legendSentence: "Ближайшее предложение",
+            docsTitle: "Загруженные документы",
+            docsSubtitle: "Загрузите PDF-документы (до 50 МБ). Каждая сессия браузера изолирована — ваши файлы видите только вы.",
+            uploadDrop: "Перетащите PDF-файлы сюда",
+            uploadOr: "или",
+            uploadPick: "выберите на компьютере",
+            uploadHint: "Можно загрузить несколько PDF сразу (сканы автоматически распознаются через OCR)",
+        },
+    };
+
+    function applyUiLang(lang) {
+        const chosen = UI_STRINGS[lang] ? lang : "uz";
+        const dict = UI_STRINGS[chosen];
+        document.documentElement.lang = chosen;
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+            const key = el.getAttribute("data-i18n");
+            if (key && dict[key]) {
+                el.textContent = dict[key];
+            }
+        });
+        if (searchInput && dict.placeholder) {
+            searchInput.placeholder = dict.placeholder;
+        }
+        document.querySelectorAll(".lang-btn").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.lang === chosen);
+        });
+        try {
+            window.localStorage.setItem("hq_ui_lang", chosen);
+        } catch (_) {}
+    }
+
+    document.querySelectorAll(".lang-btn").forEach((btn) => {
+        btn.addEventListener("click", () => applyUiLang(btn.dataset.lang));
+    });
+
+    const urlLang = new URLSearchParams(window.location.search).get("lang");
+    let savedLang = "uz";
+    try {
+        savedLang = window.localStorage.getItem("hq_ui_lang") || "uz";
+    } catch (_) {}
+    applyUiLang(urlLang || savedLang);
+
     // Auto-start polling if any server-rendered doc is still pending/processing
     const initialActive = document.querySelector(
         '.doc-row[data-status="pending"], .doc-row[data-status="processing"]'

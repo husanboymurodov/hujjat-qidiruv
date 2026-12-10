@@ -16,43 +16,53 @@ _MULTI_NEWLINE = re.compile(r"\n{3,}")
 _DIGITS_ONLY = re.compile(r"^\s*[-–—]?\s*\d+\s*[-–—]?\s*$")
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-ZА-ЯЎҚҒҲЁ0-9«\"(\[])")
 
-# General-purpose Uzbek register/synonym clusters bridging everyday queries
-# and formal/official document phrasing (where multilingual XLM-R subwords
-# can under-connect low-resource Uzbek synonyms).
-UZBEK_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
-    ("ish haqi", "maosh", "oylik to'lov", "oylik daromad"),
-    ("dam olish", "ta'til", "mehnat ta'tili"),
-    ("parol", "maxfiy kalit", "kirish kaliti", "autentifikatsiya"),
-    ("imtiyoz", "yengillik", "soliqdan ozod"),
-    ("shartnoma", "bitim", "kelishuv"),
-    ("bekor qilish", "tugatish", "rad etish"),
-    ("ariza", "murojaat", "shikoyat"),
-    ("jarima", "penya", "neustoyka"),
-    ("zaxira nusxa", "backup", "tiklash"),
-    ("komandirovka", "xizmat safari"),
-    ("masofaviy ish", "uydan ishlash"),
-    ("elektron imzo", "raqamli imzo", "eri"),
-    ("ishdan bo'shatish", "mehnat shartnomasini bekor qilish"),
-    ("hujjat", "qog'oz", "ma'lumotnoma"),
-    ("qarz", "qarzdorlik", "kredit"),
-    ("xodim", "ishchi", "mutaxassis"),
+# Cross-lingual concept clusters bridging Uzbek (Latin/Cyrillic), English, and Russian.
+# Enables both colloquial-vs-formal Uzbek matching AND cross-lingual search
+# (e.g., searching "salary", "зарплата", or "beard" across Uzbek PDFs, or vice versa).
+MULTILINGUAL_CONCEPT_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("ish haqi", "maosh", "oylik to'lov", "oylik daromad", "salary", "wage", "payroll", "зарплата", "оклад"),
+    ("dam olish", "ta'til", "mehnat ta'tili", "vacation", "annual leave", "holiday", "отпуск"),
+    ("parol", "maxfiy kalit", "kirish kaliti", "autentifikatsiya", "password", "authentication", "пароль"),
+    ("imtiyoz", "yengillik", "soliqdan ozod", "tax exemption", "privilege", "benefit", "льгота"),
+    ("soliq", "tax", "taxation", "налог"),
+    ("shartnoma", "bitim", "kelishuv", "contract", "agreement", "договор"),
+    ("bekor qilish", "tugatish", "rad etish", "terminate", "cancel", "расторжение"),
+    ("ariza", "murojaat", "shikoyat", "application", "complaint", "request", "заявление", "жалоба"),
+    ("jarima", "penya", "neustoyka", "fine", "penalty", "штраф"),
+    ("zaxira nusxa", "backup", "tiklash", "restore", "резервная копия"),
+    ("komandirovka", "xizmat safari", "business trip", "командировка"),
+    ("masofaviy ish", "uydan ishlash", "remote work", "удаленная работа"),
+    ("elektron imzo", "raqamli imzo", "eri", "digital signature", "электронная подпись"),
+    ("ishdan bo'shatish", "mehnat shartnomasini bekor qilish", "dismissal", "termination", "увольнение"),
+    ("hujjat", "qog'oz", "ma'lumotnoma", "document", "certificate", "документ"),
+    ("qarz", "qarzdorlik", "kredit", "debt", "loan", "credit", "долг", "кредит"),
+    ("xodim", "ishchi", "mutaxassis", "employee", "staff", "worker", "сотрудник"),
+    ("soqol", "beard", "борода"),
+    ("kiyinish", "tashqi ko'rinish", "dress code", "appearance", "одежда", "дресс-код"),
+    ("maxfiylik", "maxfiy", "confidentiality", "privacy", "secret", "конфиденциальность"),
+    ("manfaatlar to'qnashuvi", "conflict of interest", "конфликт интересов"),
+    ("odob", "axloq", "etika", "ethics", "conduct", "этика"),
+    ("statistika", "statistics", "statistical", "статистика"),
 )
+
+# Backward-compatible alias
+UZBEK_SYNONYM_GROUPS = MULTILINGUAL_CONCEPT_GROUPS
 
 
 def build_uzbek_synonym_rewrite(query: str) -> str | None:
-    """Create a synonym-enriched query variant if common Uzbek equivalents match.
+    """Create a concept-enriched query variant if cross-lingual or Uzbek synonyms match.
 
-    Returns None when no synonym cluster applies, so pure original embedding is
+    Returns None when no concept cluster applies, so pure original embedding is
     used untouched.
     """
     lower = normalize_uzbek_text(query).lower()
     rewritten = lower
     changed = False
 
-    for group in UZBEK_SYNONYM_GROUPS:
+    for group in MULTILINGUAL_CONCEPT_GROUPS:
         for term in group:
             if term in rewritten:
-                alternatives = [alt for alt in group if alt != term][:2]
+                alternatives = [alt for alt in group if alt != term][:3]
                 rewritten = rewritten.replace(term, " ".join(alternatives), 1)
                 changed = True
                 break

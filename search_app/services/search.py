@@ -29,6 +29,7 @@ from search_app.services.highlighter import (
 )
 from search_app.services.reranker import RerankerService
 from search_app.services.text_processing import (
+    MULTILINGUAL_CONCEPT_GROUPS,
     build_uzbek_synonym_rewrite,
     normalize_for_lexical,
     normalize_uzbek_text,
@@ -75,10 +76,13 @@ class SearchResponse:
 
 
 def _extract_query_keyword_groups(clean_query: str) -> list[set[str]]:
-    """Return a list of Uzbek root-variant sets, one per content token in query.
+    """Return a list of multilingual root-variant sets, one per content token in query.
 
-    Example: "soqolni o'stirgan" -> [{"soqolni", "soqol", "соқол", ...}, {"o'stirgan", "o'stir", ...}]
+    Includes Uzbek suffix/script variants PLUS cross-lingual concept equivalents
+    (Uzbek <-> English <-> Russian) so querying "beard" or "борода" recalls and
+    scores Uzbek passages containing "soqolni" (and vice versa).
     """
+    norm_lower = clean_query.lower()
     raw_tokens = [m.group(0).lower() for m in _WORD_RE.finditer(clean_query)]
     content_tokens = [
         tok for tok in raw_tokens if len(tok) >= 3 and tok not in _UZBEK_STOPWORDS
@@ -98,6 +102,20 @@ def _extract_query_keyword_groups(clean_query: str) -> list[set[str]]:
         # Conservative prefix for long inflected Uzbek verbs (e.g., o'stirgan -> o'stir)
         if len(tok) >= 6:
             variants.add(tok[: min(6, len(tok) - 2)])
+
+        # Enrich with cross-lingual concept equivalents matching this token or phrase
+        for concept_group in MULTILINGUAL_CONCEPT_GROUPS:
+            if any(
+                term == tok
+                or (len(term) >= 4 and tok.startswith(term))
+                or (" " in term and term in norm_lower and tok in term.split())
+                for term in concept_group
+            ):
+                for alt in concept_group:
+                    for alt_m in _WORD_RE.finditer(alt):
+                        alt_tok = alt_m.group(0).lower()
+                        if len(alt_tok) >= 3 and alt_tok not in _UZBEK_STOPWORDS:
+                            variants |= _uzbek_root_variants(alt_tok) or {alt_tok}
         groups.append(variants)
     return groups
 
@@ -184,7 +202,7 @@ def _fetch_lexical_candidate_ids(
     query_filter = Q()
     roots_added = 0
     for variants in keyword_groups:
-        picked = sorted(variants, key=len)[:3]
+        picked = sorted(variants, key=len)[:12]
         for root in picked:
             if len(root) >= 3:
                 query_filter |= Q(normalized_content__icontains=root)

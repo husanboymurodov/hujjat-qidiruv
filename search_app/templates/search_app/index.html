@@ -21,20 +21,27 @@
                 </span>
                 <div>
                     <span class="brand-title">HujjatQidiruv</span>
-                    <span class="brand-sub">O'zbek tilidagi PDF hujjatlardan ma'no bo'yicha qidiruv</span>
+                    <span class="brand-sub" data-i18n="brandSub">Ko'p tilli PDF hujjatlardan ma'no va kalit so'z bo'yicha qidiruv</span>
                 </div>
             </a>
 
-            <div class="corpus-stats" id="corpusStats">
-                <span class="stat-pill">
-                    <strong id="statReadyDocs">{{ stats.ready_documents }}</strong> / <span id="statTotalDocs">{{ stats.total_documents }}</span> hujjat tayyor
-                </span>
-                <span class="stat-pill">
-                    <strong id="statTotalPages">{{ stats.total_pages }}</strong> sahifa
-                </span>
-                <span class="stat-pill">
-                    <strong id="statTotalChunks">{{ stats.total_chunks }}</strong> matn bo'lagi
-                </span>
+            <div class="topbar-right">
+                <div class="corpus-stats" id="corpusStats">
+                    <span class="stat-pill">
+                        <strong id="statReadyDocs">{{ stats.ready_documents }}</strong> / <span id="statTotalDocs">{{ stats.total_documents }}</span> <span data-i18n="statDocs">hujjat tayyor</span>
+                    </span>
+                    <span class="stat-pill">
+                        <strong id="statTotalPages">{{ stats.total_pages }}</strong> <span data-i18n="statPages">sahifa</span>
+                    </span>
+                    <span class="stat-pill">
+                        <strong id="statTotalChunks">{{ stats.total_chunks }}</strong> <span data-i18n="statChunks">matn bo'lagi</span>
+                    </span>
+                </div>
+                <div class="lang-switcher" role="group" aria-label="Language switcher">
+                    <button type="button" class="lang-btn active" data-lang="uz">UZ</button>
+                    <button type="button" class="lang-btn" data-lang="en">EN</button>
+                    <button type="button" class="lang-btn" data-lang="ru">RU</button>
+                </div>
             </div>
         </div>
     </header>
@@ -42,9 +49,9 @@
     <main class="container main-content">
         <!-- Markaziy qidiruv bo'limi -->
         <section class="search-hero" aria-label="Ma'no bo'yicha qidiruv">
-            <h1 class="hero-title">Hujjatlar ichidan ma'no bo'yicha qidiring</h1>
-            <p class="hero-subtitle">
-                So'z, ibora yoki savol yozing — tizim matnda aynan shu so'zlar bo'lmasa ham, ma'no jihatidan eng yaqin 10 ta joyni topadi.
+            <h1 class="hero-title" data-i18n="heroTitle">Hujjatlar ichidan ma'no bo'yicha qidiring</h1>
+            <p class="hero-subtitle" data-i18n="heroSubtitle">
+                Istalgan tilda (o'zbek, ingliz, rus va b.) so'z, ibora yoki savol yozing — tizim matnda aynan shu so'zlar bo'lmasa ham, ma'no va kalit so'z jihatidan eng yaqin 10 ta joyni topadi.
             </p>
 
             <form id="searchForm" class="search-form" action="/" method="get">
@@ -60,20 +67,20 @@
                         id="searchInput"
                         name="q"
                         value="{{ query }}"
-                        placeholder="Masalan: ish haqi qanday hisoblanadi..."
+                        placeholder="Masalan: ish haqi qanday hisoblanadi / how is salary calculated..."
                         autocomplete="off"
                         required
                     >
-                    <button type="submit" id="searchBtn" class="btn btn-primary">
+                    <button type="submit" id="searchBtn" class="btn btn-primary" data-i18n="searchBtn">
                         Qidirish
                     </button>
                 </div>
 
                 <div class="search-controls">
                     <div class="control-group">
-                        <label for="docFilter">Hujjat bo'yicha filtr:</label>
+                        <label for="docFilter" data-i18n="docFilterLabel">Hujjat bo'yicha filtr:</label>
                         <select id="docFilter" name="doc">
-                            <option value="">Barcha tayyor hujjatlar</option>
+                            <option value="" data-i18n="allDocsOption">Barcha tayyor hujjatlar</option>
                             {% for doc in documents %}
                                 {% if doc.status == 'ready' %}
                                 <option value="{{ doc.id }}" {% if selected_doc_id == doc.id %}selected{% endif %}>
@@ -85,12 +92,12 @@
                     </div>
 
                     <div class="control-group">
-                        <label for="modeSelect">Qidiruv rejimi:</label>
+                        <label for="modeSelect" data-i18n="modeLabel">Qidiruv rejimi:</label>
                         <select id="modeSelect" name="mode">
-                            <option value="hybrid" {% if mode == 'hybrid' %}selected{% endif %}>
+                            <option value="hybrid" {% if mode == 'hybrid' %}selected{% endif %} data-i18n="modeHybrid">
                                 Gibrid (Ma'no + kalit so'z)
                             </option>
-                            <option value="semantic" {% if mode == 'semantic' %}selected{% endif %}>
+                            <option value="semantic" {% if mode == 'semantic' %}selected{% endif %} data-i18n="modeSemantic">
                                 Faqat ma'no bo'yicha (Semantik)
                             </option>
                         </select>
@@ -99,19 +106,19 @@
                     {% if reranker_available %}
                     <label class="control-group checkbox-control" for="rerankToggle" title="Top-20 natijani Cross-Encoder neyron tarmog'i yordamida chuqur qayta saralaydi">
                         <input type="checkbox" id="rerankToggle" name="rerank" value="1" {% if rerank %}checked{% endif %}>
-                        <span>Chuqur qayta saralash (Cross-Encoder)</span>
+                        <span data-i18n="rerankLabel">Chuqur qayta saralash (Cross-Encoder)</span>
                     </label>
                     {% endif %}
                 </div>
             </form>
 
             <div class="example-queries" aria-label="Namuna so'rovlar">
-                <span class="example-label">Namuna so'rovlar:</span>
+                <span class="example-label" data-i18n="examplesLabel">Namuna so'rovlar:</span>
                 <button type="button" class="chip" data-query="ish haqi qanday hisoblanadi">ish haqi qanday hisoblanadi</button>
-                <button type="button" class="chip" data-query="xodimlarning kiyinish madaniyati">xodimlarning kiyinish madaniyati</button>
-                <button type="button" class="chip" data-query="odob axloq qoidalari va manfaatlar to'qnashuvi">odob axloq qoidalari</button>
-                <button type="button" class="chip" data-query="rasmiy statistika ma'lumotlari maxfiyligi">statistika maxfiyligi</button>
-                <button type="button" class="chip" data-query="yillik dam olish kunlari muddati">yillik dam olish kunlari</button>
+                <button type="button" class="chip" data-query="how is salary calculated">how is salary calculated (EN→UZ)</button>
+                <button type="button" class="chip" data-query="soqolni">soqolni</button>
+                <button type="button" class="chip" data-query="conflict of interest ethics">conflict of interest (EN→UZ)</button>
+                <button type="button" class="chip" data-query="конфиденциальность статистики">конфиденциальность (RU→UZ)</button>
             </div>
         </section>
 
@@ -122,7 +129,7 @@
         <section id="resultsSection" class="results-section {% if not search_response %}hidden{% endif %}" aria-live="polite">
             <div class="section-header">
                 <div>
-                    <h2 class="section-title">Qidiruv natijalari</h2>
+                    <h2 class="section-title" data-i18n="resultsTitle">Qidiruv natijalari</h2>
                     <p class="section-meta" id="resultsMeta">
                         {% if search_response %}
                             "{{ search_response.query }}" so'rovi bo'yicha
@@ -133,9 +140,9 @@
                     </p>
                 </div>
                 <div class="highlight-legend" aria-label="Ajratib ko'rsatish izohi">
-                    <span class="legend-item"><mark class="hl-direct">So'rovdagi so'z</mark></span>
-                    <span class="legend-item"><mark class="hl-related">Ma'nodosh so'z</mark></span>
-                    <span class="legend-item"><mark class="hl-sentence">Eng yaqin jumla</mark></span>
+                    <span class="legend-item"><mark class="hl-direct" data-i18n="legendDirect">So'rovdagi so'z</mark></span>
+                    <span class="legend-item"><mark class="hl-related" data-i18n="legendRelated">Ma'nodosh so'z</mark></span>
+                    <span class="legend-item"><mark class="hl-sentence" data-i18n="legendSentence">Eng yaqin jumla</mark></span>
                 </div>
             </div>
 
@@ -202,8 +209,8 @@
         <section class="documents-section" aria-label="Yuklangan hujjatlar">
             <div class="section-header">
                 <div>
-                    <h2 class="section-title">Yuklangan hujjatlar</h2>
-                    <p class="section-meta">
+                    <h2 class="section-title" data-i18n="docsTitle">Yuklangan hujjatlar</h2>
+                    <p class="section-meta" data-i18n="docsSubtitle">
                         PDF formatidagi kitob va qo'llanmalarni yuklang (maksimal {{ max_pdf_size_mb }} MB). Har bir brauzer sessiyasi alohida — yuklagan fayllaringiz faqat sizga ko'rinadi.
                     </p>
                 </div>
@@ -220,10 +227,10 @@
                         </svg>
                     </div>
                     <div class="upload-text">
-                        <strong>PDF fayllarni shu yerga tashlang</strong> yoki
-                        <span class="btn-inline">kompyuterdan tanlang</span>
+                        <strong data-i18n="uploadDrop">PDF fayllarni shu yerga tashlang</strong> <span data-i18n="uploadOr">yoki</span>
+                        <span class="btn-inline" data-i18n="uploadPick">kompyuterdan tanlang</span>
                     </div>
-                    <p class="upload-hint">Bir vaqtning o'zida bir nechta PDF fayl yuklash mumkin (5–100+ sahifa)</p>
+                    <p class="upload-hint" data-i18n="uploadHint">Bir vaqtning o'zida bir nechta PDF fayl yuklash mumkin (skanerlangan PDF'lar avtomatik OCR qilinadi)</p>
                 </div>
             </label>
 
