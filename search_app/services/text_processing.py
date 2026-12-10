@@ -52,18 +52,35 @@ UZBEK_SYNONYM_GROUPS = MULTILINGUAL_CONCEPT_GROUPS
 def build_uzbek_synonym_rewrite(query: str) -> str | None:
     """Create a concept-enriched query variant if cross-lingual or Uzbek synonyms match.
 
-    Returns None when no concept cluster applies, so pure original embedding is
-    used untouched.
+    - For Uzbek queries: expands to alternative Uzbek register synonyms (e.g.
+      'ish haqi' -> 'maosh oylik to\'lov') without injecting noisy foreign tokens
+      into inflected Uzbek words.
+    - For English/Russian queries: bridges to the primary Uzbek concept terms
+      (e.g. 'salary' -> 'ish haqi maosh', 'beard' -> 'soqol') to anchor retrieval.
+    Returns None when no concept cluster applies, preserving the pure query vector.
     """
     lower = normalize_uzbek_text(query).lower()
     rewritten = lower
     changed = False
 
     for group in MULTILINGUAL_CONCEPT_GROUPS:
-        for term in group:
-            if term in rewritten:
-                alternatives = [alt for alt in group if alt != term][:3]
-                rewritten = rewritten.replace(term, " ".join(alternatives), 1)
+        for idx, term in enumerate(group):
+            pattern = re.compile(
+                r"(?<![A-Za-zА-Яа-яЎўҚқҒғҲҳЁё'])"
+                + re.escape(term)
+                + r"[a-zа-яўқғҳё']*"
+            )
+            if pattern.search(rewritten):
+                # First items in each group are Uzbek; later items are EN/RU.
+                # If the user already wrote the first Uzbek term and the only other
+                # entries are foreign translations (e.g. ("soqol", "beard", "борода")),
+                # keep the pure Uzbek query untouched.
+                if idx == 0 and len(group) <= 3:
+                    break
+                alternatives = [alt for alt in group[:3] if alt != term]
+                if not alternatives:
+                    break
+                rewritten = pattern.sub(" ".join(alternatives), rewritten, count=1)
                 changed = True
                 break
 

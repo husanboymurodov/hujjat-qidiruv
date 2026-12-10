@@ -18,9 +18,22 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 
+def _cpu_supports_avx512_vnni() -> bool:
+    """Return True only when the Linux host CPU advertises AVX512-VNNI instructions.
+
+    Signed INT8 VNNI ONNX models (`*_qint8_avx512_vnni.onnx`) suffer MatMul
+    saturation overflow on AVX2 / ARM64 CPUs, collapsing cosine discrimination.
+    """
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="ignore") as f:
+            return "avx512_vnni" in f.read()
+    except OSError:
+        return False
+
+
 def _preferred_onnx_file(model_name: str) -> str | None:
-    """Return known pre-quantized INT8 ONNX weight path for supported HF models."""
-    if model_name == "intfloat/multilingual-e5-base":
+    """Return known pre-quantized INT8 ONNX weight path when hardware-safe."""
+    if model_name == "intfloat/multilingual-e5-base" and _cpu_supports_avx512_vnni():
         return "onnx/model_qint8_avx512_vnni.onnx"
     return None
 

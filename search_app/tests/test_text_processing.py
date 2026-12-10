@@ -157,6 +157,17 @@ class UzbekHighlighterTests(SimpleTestCase):
         )
         self.assertIn('<mark class="hl-related">maoshni</mark>', res_ru.highlighted_html)
 
+    def test_cross_lingual_expansion_does_not_corrupt_uzbek_stems(self) -> None:
+        direct, related = extract_related_roots("soqolni")
+        self.assertIn("soqol", direct)
+        self.assertNotIn("boro", related)
+        self.assertIsNone(build_uzbek_synonym_rewrite("soqolni"))
+
+        en_rewrite = build_uzbek_synonym_rewrite("beard dress code")
+        self.assertIsNotNone(en_rewrite)
+        self.assertIn("soqol", en_rewrite)
+        self.assertIn("kiyinish", en_rewrite)
+
     def test_escapes_html_to_prevent_xss(self) -> None:
         direct, related = extract_related_roots("maosh")
         res = highlight_passage(

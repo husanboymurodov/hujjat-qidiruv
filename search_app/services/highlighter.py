@@ -374,13 +374,26 @@ def extract_related_roots(query: str) -> tuple[set[str], set[str]]:
         tok = match.group(0)
         direct_roots |= _uzbek_root_variants(tok)
 
-    # Expand with general Uzbek synonym cluster words
+    # Expand with multilingual concept cluster words (safely preserving script)
+    def _safe_concept_roots(word: str) -> set[str]:
+        w = word.lower().strip("'")
+        if len(w) < 3 or w in _UZBEK_STOPWORDS:
+            return set()
+        if re.search(r"[а-яё]", w) and not re.search(r"[ўқғҳ]", w):
+            out = {w}
+            for suf in ("ость", "ение", "ание", "ать", "ять", "ый", "ий", "ая", "ое", "ые", "ов", "ев", "а", "я", "ы", "и", "у", "ю", "е", "о"):
+                if w.endswith(suf) and len(w) - len(suf) >= 4:
+                    out.add(w[: -len(suf)])
+                    break
+            return out
+        return _uzbek_root_variants(w)
+
     for group in UZBEK_SYNONYM_GROUPS:
         if any(term in norm_q for term in group):
             for term in group:
                 for match in _WORD_RE.finditer(term):
                     tok = match.group(0)
-                    synonym_roots |= _uzbek_root_variants(tok)
+                    synonym_roots |= _safe_concept_roots(tok)
 
     # Also match individual stemmed terms against synonym clusters (e.g., "soliq imtiyozlari" -> "imtiyoz")
     query_words = [m.group(0) for m in _WORD_RE.finditer(norm_q)]
@@ -394,7 +407,7 @@ def extract_related_roots(query: str) -> tuple[set[str], set[str]]:
         ):
             for term in group:
                 for match in _WORD_RE.finditer(term):
-                    synonym_roots |= _uzbek_root_variants(match.group(0))
+                    synonym_roots |= _safe_concept_roots(match.group(0))
 
     synonym_roots -= direct_roots
     return direct_roots, synonym_roots

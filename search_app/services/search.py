@@ -75,12 +75,42 @@ class SearchResponse:
     reranked: bool = False
 
 
-def _extract_query_keyword_groups(clean_query: str) -> list[set[str]]:
-    """Return a list of multilingual root-variant sets, one per content token in query.
+def _concept_alt_variants(alt_token: str) -> set[str]:
+    """Return safe lexical variants for a cross-lingual concept synonym.
 
-    Includes Uzbek suffix/script variants PLUS cross-lingual concept equivalents
-    (Uzbek <-> English <-> Russian) so querying "beard" or "борода" recalls and
-    scores Uzbek passages containing "soqolni" (and vice versa).
+    Avoids applying Uzbek suffix-stripping + Cyrillic-to-Latin transliteration
+    to Russian terms (e.g., preventing 'борода' -> 'боро' -> 'boro' matching
+    unrelated Uzbek words like 'axborot' or 'iborat').
+    """
+    w = alt_token.lower().strip("'")
+    if len(w) < 3 or w in _UZBEK_STOPWORDS:
+        return set()
+    if re.search(r"[а-яё]", w) and not re.search(r"[ўқғҳ]", w):
+        # Russian Cyrillic term: keep word and conservative 4+ char stem, no Latin translit
+        variants = {w}
+        for rus_suf in ("ость", "ение", "ание", "ать", "ять", "ый", "ий", "ая", "ое", "ые", "ов", "ев", "ам", "ах", "а", "я", "ы", "и", "у", "ю", "е", "о"):
+            if w.endswith(rus_suf) and len(w) - len(rus_suf) >= 4:
+                variants.add(w[: -len(rus_suf)])
+                break
+        return variants
+    # Uzbek / English Latin term: keep word + conservative stem (no fake translit for English)
+    variants = {w}
+    for uz_suf in ("larning", "lardan", "larga", "larni", "lari", "lar", "ning", "dagi", "dan", "ga", "da", "ni", "si", "lik", "ish"):
+        if w.endswith(uz_suf) and len(w) - len(uz_suf) >= 4:
+            variants.add(w[: -len(uz_suf)])
+            break
+    return variants
+
+
+def _extract_query_keyword_groups(
+    clean_query: str,
+) -> tuple[list[set[str]], list[set[str]]]:
+    """Return (direct_groups, expanded_groups) for each content token in query.
+
+    - `direct_groups`: exact/Uzbek-stemmed root variants of the user's own query words
+      (always prioritized first in lexical candidate retrieval).
+    - `expanded_groups`: direct variants PLUS cross-lingual concept equivalents
+      (Uzbek <-> English <-> Russian) for IDF lexical scoring and cross-lingual recall.
     """
     norm_lower = clean_query.lower()
     raw_tokens = [m.group(0).lower() for m in _WORD_RE.finditer(clean_query)]
@@ -90,19 +120,19 @@ def _extract_query_keyword_groups(clean_query: str) -> list[set[str]]:
     if not content_tokens:
         content_tokens = [tok for tok in raw_tokens if len(tok) >= 2]
 
-    groups: list[set[str]] = []
+    direct_groups: list[set[str]] = []
+    expanded_groups: list[set[str]] = []
     seen_primary: set[str] = set()
     for tok in content_tokens:
         if tok in seen_primary:
             continue
         seen_primary.add(tok)
-        variants = _uzbek_root_variants(tok)
-        if not variants:
-            variants = {tok}
+        direct_variants = _uzbek_root_variants(tok) or {tok}
         # Conservative prefix for long inflected Uzbek verbs (e.g., o'stirgan -> o'stir)
         if len(tok) >= 6:
-            variants.add(tok[: min(6, len(tok) - 2)])
+            direct_variants.add(tok[: min(6, len(tok) - 2)])
 
+        all_variants = set(direct_variants)
         # Enrich with cross-lingual concept equivalents matching this token or phrase
         for concept_group in MULTILINGUAL_CONCEPT_GROUPS:
             if any(
@@ -114,10 +144,11 @@ def _extract_query_keyword_groups(clean_query: str) -> list[set[str]]:
                 for alt in concept_group:
                     for alt_m in _WORD_RE.finditer(alt):
                         alt_tok = alt_m.group(0).lower()
-                        if len(alt_tok) >= 3 and alt_tok not in _UZBEK_STOPWORDS:
-                            variants |= _uzbek_root_variants(alt_tok) or {alt_tok}
-        groups.append(variants)
-    return groups
+                        all_variants |= _concept_alt_variants(alt_tok)
+
+        direct_groups.append(direct_variants)
+        expanded_groups.append(all_variants)
+    return direct_groups, expanded_groups
 
 
 def _chunk_matches_variant_group(chunk_norm: str, variants: set[str]) -> float:
@@ -192,28 +223,45 @@ def _hybrid_noisy_or_percentage(sem_pct: float, lex_score: float) -> float:
 
 def _fetch_lexical_candidate_ids(
     chunks_qs,
-    keyword_groups: list[set[str]],
+    direct_groups: list[set[str]],
+    expanded_groups: list[set[str]],
     limit: int,
 ) -> list[int]:
-    """Independently pull chunk IDs matching any query root across the full corpus."""
-    if not keyword_groups:
+    """Pull lexical candidate chunk IDs, strictly prioritizing direct query roots first."""
+    if not direct_groups and not expanded_groups:
         return []
 
-    query_filter = Q()
-    roots_added = 0
-    for variants in keyword_groups:
-        picked = sorted(variants, key=len)[:12]
-        for root in picked:
-            if len(root) >= 3:
-                query_filter |= Q(normalized_content__icontains=root)
-                roots_added += 1
+    def _query_groups(groups: list[set[str]], max_rows: int) -> list[int]:
+        if max_rows <= 0:
+            return []
+        q_filter = Q()
+        roots_added = 0
+        for variants in groups:
+            picked = sorted(variants, key=len)[:12]
+            for root in picked:
+                if len(root) >= 3:
+                    q_filter |= Q(normalized_content__icontains=root)
+                    roots_added += 1
+        if roots_added == 0:
+            return []
+        return list(chunks_qs.filter(q_filter).values_list("id", flat=True)[:max_rows])
 
-    if roots_added == 0:
-        return []
+    # Pass 1: Direct user query roots (never crowded out by cross-lingual synonyms)
+    ids = _query_groups(direct_groups, limit)
+    seen = set(ids)
 
-    return list(
-        chunks_qs.filter(query_filter).values_list("id", flat=True)[:limit]
-    )
+    # Pass 2: Cross-lingual concept equivalents (e.g. EN "beard" -> UZ "soqol")
+    synonym_only_groups = [
+        exp - direct for direct, exp in zip(direct_groups, expanded_groups) if exp - direct
+    ]
+    if synonym_only_groups:
+        extra_budget = max(limit - len(ids), limit // 2)
+        for cid in _query_groups(synonym_only_groups, extra_budget):
+            if cid not in seen:
+                seen.add(cid)
+                ids.append(cid)
+
+    return ids
 
 
 def search_documents(
@@ -283,7 +331,7 @@ def search_documents(
 
     query_lexical = normalize_for_lexical(clean_query)
     query_vector_np = np.asarray(query_vector, dtype=np.float32)
-    keyword_groups = _extract_query_keyword_groups(clean_query)
+    direct_keyword_groups, keyword_groups = _extract_query_keyword_groups(clean_query)
 
     # Fetch generous candidate pools from BOTH dense and lexical channels
     candidate_pool = max(limit * 6, 60)
@@ -303,7 +351,7 @@ def search_documents(
         # Channel 2: Independent lexical keyword/stem search across the entire corpus
         if search_mode == "hybrid" and keyword_groups:
             lex_ids = _fetch_lexical_candidate_ids(
-                chunks_qs, keyword_groups, limit=candidate_pool
+                chunks_qs, direct_keyword_groups, keyword_groups, limit=candidate_pool
             )
             missing_ids = [cid for cid in lex_ids if cid not in candidate_map]
             if missing_ids:
@@ -345,7 +393,7 @@ def search_documents(
 
             if search_mode == "hybrid" and keyword_groups:
                 lex_ids = _fetch_lexical_candidate_ids(
-                    chunks_qs, keyword_groups, limit=candidate_pool
+                    chunks_qs, direct_keyword_groups, keyword_groups, limit=candidate_pool
                 )
                 for cid in lex_ids:
                     if cid not in candidate_map and cid in chunk_by_id:
