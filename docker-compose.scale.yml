@@ -1,0 +1,50 @@
+# Horizontal scaling overlay adding Redis + dedicated Celery indexing workers.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up --build -d --scale worker=3
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      START_INDEXER_WORKER: "False"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    restart: unless-stopped
+    entrypoint: ["celery", "-A", "config", "worker", "--loglevel=info", "--concurrency=2"]
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-change-me-in-production}
+      POSTGRES_DB: ${POSTGRES_DB:-hujjat_qidiruv}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-base}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-onnx}
+      OCR_ENABLED: ${OCR_ENABLED:-True}
+      START_INDEXER_WORKER: "False"
+      HF_HOME: /app/.cache/huggingface
+    volumes:
+      - media_data:/app/media
+      - model_cache:/app/.cache/huggingface
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy

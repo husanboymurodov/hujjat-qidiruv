@@ -133,10 +133,11 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 52_428_800
 FILE_UPLOAD_MAX_MEMORY_SIZE = 52_428_800
 MAX_PDF_SIZE_MB = int(os.environ.get("MAX_PDF_SIZE_MB", "50"))
 
-# Semantic search & embedding settings
+# Semantic search, ONNX INT8 acceleration, OCR, and Cross-Encoder reranking
 EMBEDDING_MODEL_NAME = os.environ.get(
     "EMBEDDING_MODEL", "intfloat/multilingual-e5-base"
 )
+EMBEDDING_BACKEND = os.environ.get("EMBEDDING_BACKEND", "onnx").strip().lower()
 EMBEDDING_DIMENSIONS = int(os.environ.get("EMBEDDING_DIMENSIONS", "768"))
 EMBEDDING_BATCH_SIZE = int(os.environ.get("EMBEDDING_BATCH_SIZE", "32"))
 PRELOAD_MODEL = os.environ.get("PRELOAD_MODEL", "False").lower() in {
@@ -150,10 +151,33 @@ START_INDEXER_WORKER = os.environ.get("START_INDEXER_WORKER", "True").lower() in
     "yes",
 }
 
-# Chunking configuration
+# Optional Celery + Redis distributed worker mode (enabled via docker-compose.scale.yml)
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "").strip()
+USE_CELERY = bool(CELERY_BROKER_URL)
+CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
+CELERY_TASK_SERIALIZER = "json"
+CELERY_ACCEPT_CONTENT = ["json"]
+
+# Automatic Tesseract OCR fallback for scanned PDF pages
+OCR_ENABLED = os.environ.get("OCR_ENABLED", "True").lower() in {"1", "true", "yes"}
+OCR_DPI = int(os.environ.get("OCR_DPI", "220"))
+
+# Two-stage Cross-Encoder reranker (opt-in per query or enabled via env)
+RERANKER_ENABLED = os.environ.get("RERANKER_ENABLED", "True").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+RERANKER_MODEL_NAME = os.environ.get(
+    "RERANKER_MODEL", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+)
+RERANKER_TOP_N = int(os.environ.get("RERANKER_TOP_N", "20"))
+
+# Chunking & cross-page context bridging configuration
 CHUNK_TARGET_WORDS = int(os.environ.get("CHUNK_TARGET_WORDS", "135"))
 CHUNK_OVERLAP_WORDS = int(os.environ.get("CHUNK_OVERLAP_WORDS", "30"))
 CHUNK_MIN_WORDS = int(os.environ.get("CHUNK_MIN_WORDS", "15"))
+CROSS_PAGE_BRIDGE_WORDS = int(os.environ.get("CROSS_PAGE_BRIDGE_WORDS", "35"))
 
 # Cosine similarity calibration for multilingual-e5-base on Uzbek text.
 # Empirically measured on Uzbek corpora: unrelated passages cluster <= 0.73,

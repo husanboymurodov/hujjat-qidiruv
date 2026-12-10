@@ -62,12 +62,21 @@ def build_uzbek_synonym_rewrite(query: str) -> str | None:
 
 @dataclass(frozen=True)
 class TextChunk:
-    """A single page-attributed chunk ready for embedding and storage."""
+    """A single page-attributed (or cross-page bridge) chunk ready for embedding."""
 
     page_number: int
     chunk_index: int
     content: str
     normalized_content: str
+    page_end: int | None = None
+
+    @property
+    def effective_page_end(self) -> int:
+        return (
+            self.page_end
+            if self.page_end and self.page_end >= self.page_number
+            else self.page_number
+        )
 
 
 def normalize_uzbek_text(text: str) -> str:
@@ -294,7 +303,49 @@ def chunk_page_text(
                 chunk_index=len(results),
                 content=content,
                 normalized_content=normalize_for_lexical(content),
+                page_end=page_number,
             )
         )
 
     return results
+
+
+def build_cross_page_bridge_chunk(
+    prev_page_number: int,
+    prev_page_text: str,
+    next_page_number: int,
+    next_page_text: str,
+    *,
+    bridge_words: int = 35,
+    chunk_index: int = 9999,
+) -> TextChunk | None:
+    """Create a cross-page bridge chunk connecting the end of page N and start of page N+1.
+
+    Prevents ideas, articles, or sentences split across a PDF page break from
+    losing context during vector search, while clearly reporting 'N–(N+1)-sahifa'.
+    """
+    prev_clean = normalize_uzbek_text(prev_page_text)
+    next_clean = normalize_uzbek_text(next_page_text)
+    if not prev_clean or not next_clean:
+        return None
+
+    prev_words = _MULTI_SPACE.sub(" ", prev_clean.replace("\n", " ")).strip().split()
+    next_words = _MULTI_SPACE.sub(" ", next_clean.replace("\n", " ")).strip().split()
+    if len(prev_words) < 10 or len(next_words) < 10:
+        return None
+
+    tail = prev_words[-bridge_words:]
+    head = next_words[:bridge_words]
+    combined = " ".join(tail + head).strip()
+
+    alpha_chars = sum(1 for ch in combined if ch.isalpha())
+    if len(combined.split()) < 12 or alpha_chars < 40:
+        return None
+
+    return TextChunk(
+        page_number=prev_page_number,
+        page_end=next_page_number,
+        chunk_index=chunk_index,
+        content=combined,
+        normalized_content=normalize_for_lexical(combined),
+    )

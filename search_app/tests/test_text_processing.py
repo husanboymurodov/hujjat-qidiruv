@@ -6,7 +6,9 @@ from search_app.services.highlighter import (
     extract_related_roots,
     highlight_passage,
 )
+from search_app.services.pdf_extractor import _format_table_as_markdown
 from search_app.services.text_processing import (
+    build_cross_page_bridge_chunk,
     build_uzbek_synonym_rewrite,
     chunk_page_text,
     normalize_for_lexical,
@@ -66,6 +68,27 @@ class UzbekTextProcessingTests(SimpleTestCase):
         self.assertIsNotNone(rewritten)
         self.assertIn("maosh", rewritten)
         self.assertIsNone(build_uzbek_synonym_rewrite("bulutli texnologiyalar"))
+
+    def test_cross_page_bridge_chunk_connects_boundary_text(self) -> None:
+        p1 = "Birinchi sahifa matni davom etadi va oxirida muhim qoida boshlanadi oylik maoshni hisoblash tartibi"
+        p2 = "ikkinchi sahifa boshida tarif stavkasi va ustamalar asosida amalga oshirilishi haqida yakunlanadi."
+        bridge = build_cross_page_bridge_chunk(1, p1, 2, p2, bridge_words=10)
+        self.assertIsNotNone(bridge)
+        self.assertEqual(bridge.page_number, 1)
+        self.assertEqual(bridge.effective_page_end, 2)
+        self.assertIn("maoshni hisoblash", bridge.content)
+        self.assertIn("tarif stavkasi", bridge.content)
+
+    def test_formats_structured_table_as_markdown(self) -> None:
+        rows = [
+            ["Soliq turi", "Stavka", "Izoh"],
+            ["JShDS", "12%", "Jismoniy shaxslar daromad solig'i"],
+            ["QQS", "12%", "Qo'shilgan qiymat solig'i"],
+        ]
+        md = _format_table_as_markdown(rows)
+        self.assertIn("| Soliq turi | Stavka | Izoh |", md)
+        self.assertIn("| --- | --- | --- |", md)
+        self.assertIn("| QQS | 12% | Qo'shilgan qiymat solig'i |", md)
 
 
 class SimilarityCalibrationTests(SimpleTestCase):

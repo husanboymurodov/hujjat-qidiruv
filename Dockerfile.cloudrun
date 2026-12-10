@@ -7,6 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DB_BACKEND=sqlite \
     SQLITE_PATH=/app/data/db.sqlite3 \
     EMBEDDING_MODEL=intfloat/multilingual-e5-base \
+    EMBEDDING_BACKEND=onnx \
+    RERANKER_ENABLED=True \
+    RERANKER_MODEL=cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 \
+    OCR_ENABLED=True \
     PRELOAD_MODEL=False \
     DJANGO_DEBUG=False \
     DJANGO_ALLOWED_HOSTS=* \
@@ -17,6 +21,11 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     fonts-dejavu-core \
+    tesseract-ocr \
+    tesseract-ocr-uzb \
+    tesseract-ocr-uzb-cyrl \
+    tesseract-ocr-rus \
+    tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
 # CPU-only PyTorch to keep the Cloud Run image lean
@@ -31,12 +40,13 @@ COPY . .
 RUN chmod +x /app/entrypoint.sh && \
     mkdir -p /app/media/documents /app/staticfiles /app/.cache/huggingface /app/data
 
-# Pre-download embedding model, collect static files, and pre-index the 6 Uzbek
-# sample manuals during image build so Cloud Run cold starts are fast and ready
-# to search immediately.
+# Pre-download ONNX INT8 embedding + cross-encoder models, collect static files,
+# and pre-index the 7 official Stat.uz Uzbek PDFs during image build so Cloud Run
+# cold starts are fast and immediately searchable.
 RUN python manage.py collectstatic --noinput && \
     python manage.py migrate --noinput && \
-    python manage.py load_samples
+    python manage.py load_samples && \
+    python -c "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); os.environ['START_INDEXER_WORKER']='False'; django.setup(); from search_app.services.reranker import RerankerService; RerankerService.get_instance().load_model()"
 
 EXPOSE 8080
 

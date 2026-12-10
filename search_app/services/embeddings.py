@@ -1,8 +1,8 @@
-"""Multilingual dense embedding service and similarity calibration.
+"""Multilingual dense embedding service with ONNX INT8 CPU acceleration.
 
-Uses open-source `intfloat/multilingual-e5-base` (or configured model) locally
-with zero paid API keys. Applies asymmetric `query:` / `passage:` prefixes as
-specified by the E5 paper for retrieval quality.
+Uses open-source `intfloat/multilingual-e5-base` locally with zero paid API keys.
+Prefers ONNX INT8 quantized weights (~278 MB, 2-3x faster on CPU, faster cold start)
+with automatic fallback to FP32 ONNX or PyTorch (and CUDA GPU when available).
 """
 from __future__ import annotations
 
@@ -16,6 +16,13 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 
+def _preferred_onnx_file(model_name: str) -> str | None:
+    """Return known pre-quantized INT8 ONNX weight path for supported HF models."""
+    if model_name == "intfloat/multilingual-e5-base":
+        return "onnx/model_qint8_avx512_vnni.onnx"
+    return None
+
+
 class EmbeddingService:
     """Thread-safe lazy singleton wrapper around SentenceTransformer."""
 
@@ -26,6 +33,8 @@ class EmbeddingService:
         self._model = None
         self._model_lock = threading.Lock()
         self.model_name: str = settings.EMBEDDING_MODEL_NAME
+        self.backend: str = getattr(settings, "EMBEDDING_BACKEND", "onnx")
+        self.active_backend: str = "unloaded"
         self.batch_size: int = settings.EMBEDDING_BATCH_SIZE
 
     @classmethod
@@ -43,22 +52,53 @@ class EmbeddingService:
     def _uses_e5_prefixes(self) -> bool:
         return "e5" in self.model_name.lower()
 
+    def _load_onnx_or_torch(self):
+        from sentence_transformers import SentenceTransformer
+
+        # Use GPU via PyTorch if a CUDA GPU is present
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                logger.info("CUDA GPU aniqlandi — PyTorch GPU rejimida yuklanmoqda: %s", self.model_name)
+                self.active_backend = "torch-cuda"
+                return SentenceTransformer(self.model_name, device="cuda")
+        except Exception:  # noqa: BLE001
+            pass
+
+        if self.backend == "onnx":
+            onnx_file = _preferred_onnx_file(self.model_name)
+            attempts = []
+            if onnx_file:
+                attempts.append(("onnx-int8", {"backend": "onnx", "model_kwargs": {"file_name": onnx_file}}))
+            attempts.append(("onnx-fp32", {"backend": "onnx", "model_kwargs": {"file_name": "onnx/model.onnx"}}))
+
+            for label, kwargs in attempts:
+                try:
+                    logger.info("Embedding modeli (%s) yuklanmoqda: %s", label, self.model_name)
+                    model = SentenceTransformer(self.model_name, device="cpu", **kwargs)
+                    self.active_backend = label
+                    return model
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "ONNX (%s) yuklanmadi (%s), keyingi usulga o'tilmoqda...",
+                        label,
+                        exc,
+                    )
+
+        logger.info("Embedding modeli (torch-cpu) yuklanmoqda: %s", self.model_name)
+        self.active_backend = "torch-cpu"
+        return SentenceTransformer(self.model_name, device="cpu")
+
     def load_model(self):
         if self._model is None:
             with self._model_lock:
                 if self._model is None:
+                    self._model = self._load_onnx_or_torch()
                     logger.info(
-                        "Embedding modeli yuklanmoqda: %s", self.model_name
-                    )
-                    from sentence_transformers import SentenceTransformer
-
-                    self._model = SentenceTransformer(
+                        "Embedding modeli tayyor: %s (backend=%s, dim=%d)",
                         self.model_name,
-                        device="cpu",
-                    )
-                    logger.info(
-                        "Embedding modeli tayyor: %s (dim=%d)",
-                        self.model_name,
+                        self.active_backend,
                         self._model.get_sentence_embedding_dimension(),
                     )
         return self._model
@@ -97,15 +137,7 @@ def calibrate_similarity_percentage(
     floor: float | None = None,
     ceiling: float | None = None,
 ) -> float:
-    """Convert raw cosine similarity to an interpretable 0..100% score.
-
-    Why calibration is needed:
-    Contrastively trained E5 models exhibit embedding anisotropy: unrelated
-    query-passage pairs cluster around cos ≈ 0.70-0.75 while strong semantic
-    matches fall in cos ≈ 0.85-0.92. Linearly rescaling [floor, ceiling] ->
-    [0, 100] preserves the exact cosine ranking while giving users an intuitive
-    percentage (unrelated passages don't appear as '74% similar').
-    """
+    """Convert raw cosine similarity to an interpretable 0..100% score."""
     c_min = settings.SIMILARITY_FLOOR if floor is None else floor
     c_max = settings.SIMILARITY_CEILING if ceiling is None else ceiling
 

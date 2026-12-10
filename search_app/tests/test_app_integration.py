@@ -130,7 +130,7 @@ class SemanticSearchIntegrationTests(TestCase):
         doc = Document.objects.get(pk=doc_id)
         self.assertEqual(doc.status, Document.Status.READY)
         self.assertEqual(doc.page_count, 4)
-        self.assertEqual(doc.chunk_count, 4)
+        self.assertGreaterEqual(doc.chunk_count, 4)
 
         # 3. Search using different phrasing ("ish haqi" -> finds page 2 "maoshni hisoblash")
         search_resp = self.client.get(
@@ -284,5 +284,67 @@ class SemanticSearchIntegrationTests(TestCase):
             self.assertEqual(data["mode"], "hybrid")
             self.assertEqual(data["results"][0]["page_number"], 2)
             self.assertIn("<mark", data["results"][0]["highlighted_snippet"])
+
+    @patch("search_app.services.indexer.BackgroundIndexer.notify")
+    @patch("search_app.services.indexer.EmbeddingService.get_instance")
+    @patch("search_app.services.search.EmbeddingService.get_instance")
+    @patch("search_app.services.search.RerankerService.get_instance")
+    @patch("search_app.services.pdf_extractor._ocr_pdf_page")
+    def test_ocr_fallback_cross_page_and_reranker_pipeline(
+        self,
+        mock_ocr,
+        mock_reranker_get,
+        mock_search_embedder,
+        mock_index_embedder,
+        mock_notify,
+    ) -> None:
+        mock_search_embedder.return_value = self.fake_embedder
+        mock_index_embedder.return_value = self.fake_embedder
+        mock_ocr.return_value = (
+            "Skanerlangan sahifadan OCR orqali o'qilgan matn: "
+            "xizmat safari xarajatlari uch ish kuni ichida qoplanadi."
+        )
+
+        class FakeReranker:
+            def score_pairs(self, query: str, passages: list[str]) -> list[float]:
+                return [96.0 if "xizmat safari" in p.lower() else 18.0 for p in passages]
+
+        mock_reranker_get.return_value = FakeReranker()
+
+        # Page 1 has normal text, Page 2 is blank (triggers OCR fallback!)
+        pdf_bytes = _make_pdf_bytes(
+            [
+                "Umumiy korporativ qoidalar va ichki mehnat tartibi haqida kengaytirilgan matn.",
+                "",
+            ]
+        )
+        upload = self.client.post(
+            "/api/documents/upload/",
+            {"files": SimpleUploadedFile("skaner_sinov.pdf", pdf_bytes, content_type="application/pdf")},
+        )
+        self.assertEqual(upload.status_code, 201)
+        doc_id = upload.json()["uploaded"][0]["id"]
+        self.assertTrue(index_document(doc_id))
+
+        doc = Document.objects.get(pk=doc_id)
+        self.assertEqual(doc.status, Document.Status.READY)
+        self.assertEqual(doc.ocr_pages_count, 1)
+
+        # Cross-page bridge chunk connecting page 1 & page 2 must exist
+        self.assertTrue(
+            DocumentChunk.objects.filter(document=doc, page_number=1, page_end=2).exists()
+        )
+
+        # Stage-2 Cross-Encoder reranking lifts the OCR page #1 with rerank_score
+        resp = self.client.get(
+            "/api/search/",
+            {"q": "komandirovka xarajatlari qachon to'lanadi", "rerank": "1"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload["reranked"])
+        self.assertIsNotNone(payload["results"][0]["rerank_score"])
+        self.assertIn("xizmat safari", payload["results"][0]["snippet"].lower())
+
 
 

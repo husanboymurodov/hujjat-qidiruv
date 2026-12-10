@@ -15,7 +15,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from search_app.models import Document, DocumentPage
 from search_app.services.embeddings import EmbeddingService
 from search_app.services.highlighter import extract_related_roots, highlight_passage
-from search_app.services.indexer import BackgroundIndexer
+from search_app.services.indexer import dispatch_document_indexing
 from search_app.services.search import search_documents
 
 
@@ -69,6 +69,10 @@ def _parse_doc_filter(raw_value: str | None) -> int | None:
         return None
 
 
+def _parse_bool_flag(raw_value: str | None) -> bool:
+    return (raw_value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 @require_GET
 def index_view(request: HttpRequest) -> HttpResponse:
     """Main Uzbek interface with centered search and per-session document manager."""
@@ -78,6 +82,7 @@ def index_view(request: HttpRequest) -> HttpResponse:
 
     query = request.GET.get("q", "").strip()
     mode = request.GET.get("mode", "hybrid")
+    rerank = _parse_bool_flag(request.GET.get("rerank"))
     doc_filter = _parse_doc_filter(request.GET.get("doc"))
 
     documents = list(visible_qs)
@@ -89,6 +94,7 @@ def index_view(request: HttpRequest) -> HttpResponse:
             query,
             document_id=doc_filter,
             mode=mode,
+            rerank=rerank,
             session_key=session_key,
             hidden_sample_ids=hidden_samples,
         )
@@ -98,10 +104,15 @@ def index_view(request: HttpRequest) -> HttpResponse:
         "stats": stats,
         "query": query,
         "mode": "semantic" if mode == "semantic" else "hybrid",
+        "rerank": rerank,
+        "reranker_available": getattr(settings, "RERANKER_ENABLED", True),
         "selected_doc_id": doc_filter,
         "search_response": search_response,
         "max_pdf_size_mb": settings.MAX_PDF_SIZE_MB,
         "model_name": settings.EMBEDDING_MODEL_NAME,
+        "embedding_backend": EmbeddingService.get_instance().active_backend
+        if EmbeddingService.get_instance().is_loaded
+        else getattr(settings, "EMBEDDING_BACKEND", "onnx"),
         "db_backend_label": (
             "PostgreSQL + pgvector"
             if settings.DB_BACKEND == "postgres"
@@ -115,11 +126,18 @@ def index_view(request: HttpRequest) -> HttpResponse:
 def health_api(request: HttpRequest) -> JsonResponse:
     """Health endpoint for Docker / Linux monitoring."""
     stats = _corpus_stats()
+    embedder = EmbeddingService.get_instance()
     return JsonResponse(
         {
             "status": "ok",
             "model_name": settings.EMBEDDING_MODEL_NAME,
-            "model_loaded": EmbeddingService.get_instance().is_loaded,
+            "model_loaded": embedder.is_loaded,
+            "embedding_backend": embedder.active_backend
+            if embedder.is_loaded
+            else getattr(settings, "EMBEDDING_BACKEND", "onnx"),
+            "ocr_enabled": getattr(settings, "OCR_ENABLED", True),
+            "reranker_enabled": getattr(settings, "RERANKER_ENABLED", True),
+            "use_celery": getattr(settings, "USE_CELERY", False),
             "stats": stats,
         }
     )
@@ -207,7 +225,7 @@ def document_upload_api(request: HttpRequest) -> JsonResponse:
         created_docs.append(doc.to_dict())
 
     if created_docs:
-        BackgroundIndexer.get_instance().notify()
+        dispatch_document_indexing([d["id"] for d in created_docs])
 
     status_code = 201 if created_docs else 400
     return JsonResponse(
@@ -263,7 +281,7 @@ def document_reindex_api(request: HttpRequest, doc_id: int) -> JsonResponse:
     doc.indexed_pages = 0
     doc.error_message = ""
     doc.save(update_fields=["status", "indexed_pages", "error_message", "updated_at"])
-    BackgroundIndexer.get_instance().notify()
+    dispatch_document_indexing([doc.id])
     return JsonResponse(
         {
             "document": doc.to_dict(),
@@ -341,12 +359,14 @@ def search_api(request: HttpRequest) -> JsonResponse:
         )
 
     mode = request.GET.get("mode", "hybrid")
+    rerank = _parse_bool_flag(request.GET.get("rerank"))
     doc_filter = _parse_doc_filter(request.GET.get("doc"))
 
     response = search_documents(
         query,
         document_id=doc_filter,
         mode=mode,
+        rerank=rerank,
         session_key=session_key,
         hidden_sample_ids=hidden_samples,
     )
@@ -355,6 +375,7 @@ def search_api(request: HttpRequest) -> JsonResponse:
         {
             "query": response.query,
             "mode": response.mode,
+            "reranked": response.reranked,
             "elapsed_ms": response.elapsed_ms,
             "searched_documents": response.searched_documents,
             "searched_chunks": response.searched_chunks,
@@ -365,6 +386,8 @@ def search_api(request: HttpRequest) -> JsonResponse:
                     "filename": r.filename,
                     "title": r.title,
                     "page_number": r.page_number,
+                    "page_end": r.page_end,
+                    "page_label": r.page_label,
                     "chunk_id": r.chunk_id,
                     "snippet": r.snippet,
                     "highlighted_snippet": r.highlighted_snippet,
@@ -372,6 +395,7 @@ def search_api(request: HttpRequest) -> JsonResponse:
                     "similarity_percent": r.similarity_percent,
                     "raw_cosine": r.raw_cosine,
                     "lexical_score": r.lexical_score,
+                    "rerank_score": r.rerank_score,
                     "pdf_url": f"/documents/{r.document_id}/file/#page={r.page_number}",
                 }
                 for r in response.results

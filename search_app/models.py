@@ -31,6 +31,8 @@ class Document(models.Model):
     page_count = models.PositiveIntegerField(default=0)
     indexed_pages = models.PositiveIntegerField(default=0)
     empty_pages_count = models.PositiveIntegerField(default=0)
+    ocr_pages_count = models.PositiveIntegerField(default=0)
+    tables_count = models.PositiveIntegerField(default=0)
     chunk_count = models.PositiveIntegerField(default=0)
 
     status = models.CharField(
@@ -67,6 +69,8 @@ class Document(models.Model):
             "page_count": self.page_count,
             "indexed_pages": self.indexed_pages,
             "empty_pages_count": self.empty_pages_count,
+            "ocr_pages_count": self.ocr_pages_count,
+            "tables_count": self.tables_count,
             "chunk_count": self.chunk_count,
             "status": self.status,
             "status_label": self.get_status_display(),
@@ -117,6 +121,7 @@ class DocumentChunk(models.Model):
         related_name="chunks",
     )
     page_number = models.PositiveIntegerField(db_index=True)
+    page_end = models.PositiveIntegerField(default=0)
     chunk_index = models.PositiveIntegerField()
     content = models.TextField()
     normalized_content = models.TextField()

@@ -225,6 +225,25 @@ body {
     max-width: 260px;
 }
 
+.checkbox-control {
+    cursor: pointer;
+    user-select: none;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+}
+
+.checkbox-control input[type="checkbox"] {
+    accent-color: var(--primary);
+    cursor: pointer;
+}
+
+.ocr-note {
+    color: var(--info);
+    font-weight: 500;
+}
+
 .example-queries {
     margin-top: 18px;
     display: flex;

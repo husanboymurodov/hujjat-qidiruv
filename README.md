@@ -69,12 +69,13 @@ docker compose exec web python manage.py test -v 2
 ## 2. Tanlangan yondashuv va arxitektura (nima uchun aynan shu yechim?)
 
 ```
-PDF fayl ──► PyMuPDF (sahifama-sahifa matn + kolontitullarni tozalash)
+PDF fayl ──► PyMuPDF (sahifama-sahifa matn + Markdown jadval ajratish + kolontitullarni tozalash)
+         ──► Avtomatik Tesseract OCR (skanerlangan sahifalar uchun uzb + uzb_cyrl + rus + eng)
          ──► O'zbekcha matn normalizatsiyasi (apostrof, bo'g'in ko'chirish, shovqin filtri)
-         ──► Sahifa kesimida ustma-ust tushuvchi bo'laklash (135 so'z, 30 so'z overlap)
-         ──► intfloat/multilingual-e5-base (768 o'lchamli lokal vektor)
-         ──► PostgreSQL 16 + pgvector (HNSW kosinus indeksi) [Cloud Run'da SQLite + NumPy]
-         ──► Standart Gibrid Qidiruv: Semantik kanal + Mustaqil Leksik kanal (Noisy-OR)
+         ──► Sahifa kesimida bo'laklash (135 so'z, 30 so'z overlap) + sahifalararo ko'prik bo'laklar (N–M-sahifa)
+         ──► intfloat/multilingual-e5-base (ONNX INT8 278 MB, 2–3x tezroq CPU vektorlashtirish)
+         ──► PostgreSQL 16 + pgvector (HNSW) [Cloud Run'da SQLite + NumPy]
+         ──► Standart Gibrid Qidiruv (Semantik + Leksik Noisy-OR) + ixtiyoriy Cross-Encoder qayta saralash
 ```
 
 ### 2.1. Embedding modeli tanlovi (empirik taqqoslash)
@@ -103,17 +104,26 @@ Foydalanuvchi istasa interfeysdan *"Faqat ma'no bo'yicha (Semantik)"* rejimiga h
 2. **Takrorlanuvchi sarlavha/kolontitullarni tozalash:** 40%+ sahifada takrorlanuvchi yuqori/pastki kolontitullar avtomatik olib tashlanadi.
 3. **Umumiy o'zbekcha sinonim-boyitish qatlami:** So'rovda umumiy o'zbekcha rasmiy/so'zlashuv sinonimlari (*ish haqi ↔ maosh/oylik to'lov*, *dam olish ↔ ta'til*, *parol ↔ maxfiy kalit*, *shartnoma ↔ bitim/kelishuv* va h.k.) uchrasa, asl so'rov vektori (55%) va sinonim-boyitilgan vektor (45%) birlashtirilib birlik vektorga keltiriladi.
 
-### 2.4. Ma'lumotlar bazasi va fon indekslash
+### 2.4. Ma'lumotlar bazasi, ONNX INT8 tezlashtirish va kengaytiriluvchi workerlar
 
+- **ONNX INT8 kvantizatsiya (`EMBEDDING_BACKEND=onnx`):** `intfloat/multilingual-e5-base` ning rasmiy 278 MB INT8 ONNX modeli (oddiy 1.11 GB PyTorch'dan 4 baravar kichik, CPU'da 2–3x tezroq yuklanish va qidiruv; CUDA GPU topilsa avtomatik GPU'ga o'tadi).
 - **Linux / Docker Compose (default, `DB_BACKEND=postgres`):** **PostgreSQL 16 + `pgvector` (`HNSW` kosinus indeksi) + `pg_trgm`**.
 - **Google Cloud Run jonli demo (`DB_BACKEND=sqlite`):** **SQLite + NumPy** aniq kosinus hisoblash (tashqi DB serverisiz, `0$/oy` bo'sh turganda, 7 ta rasmiy PDF oldindan indekslangan holda ishga tushadi).
-- **Fon ishchisi (Background Worker):** Gunicorn bitta jarayon (`--workers 1 --threads 4`) sifatida ishlaydi, embedding modeli RAM'ga faqat bir marta yuklanadi, PDF indekslash esa HTTP so'rovini bloklamaydi va UI'da jonli progress (`Kutilmoqda` → `Qayta ishlanmoqda (X/Y sahifa)` → `Qidiruvga tayyor`) ko'rinib turadi.
+- **Katta yuklama uchun gorizontal masshtablash (`Celery + Redis`):**
+  Oddiy ishga tushirishda 2 ta konteyner (`db` + `web`, ichki fon ishchisi) kifoya. Yuzlab kitoblar va parallel yuklama uchun tayyor `docker-compose.scale.yml` qo'shimcha fayli mavjud:
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.scale.yml up --build -d --scale worker=3
+  ```
 
-### 2.5. Qo'shimcha qulayliklar
+### 2.5. Qo'shimcha imkoniyatlar
+- **Skanerlangan PDF'lar uchun avtomatik OCR:** Matn qatlami bo'sh (< 10 so'z) sahifa aniqlanganda `Tesseract OCR` (`uzb` + `uzb_cyrl` + `rus` + `eng`) avtomatik ishga tushadi va hujjat kartasida `N sahifa OCR` ko'rsatiladi.
+- **Jadvallarni Markdown formatida ajratish:** `PyMuPDF` layout-aware jadval aniqlagichi (`page.find_tables()`) yordamida ko'p ustunli jadvallar ustun sarlavhalari saqlangan holda Markdown ko'rinishida indekslanadi.
+- **Sahifalararo kontekst ko'prigi (Cross-Page Bridging):** Ketma-ket sahifalar chegarasida uzilib qolgan uzun jumlalar uchun 35+35 so'zlik bog'lovchi bo'lak yaratiladi va natijada aniq `N–M-sahifa` oralig'i ko'rsatiladi.
+- **Ikki bosqichli Cross-Encoder qayta saralash (Reranking):** Qidiruv panelidagi *"Chuqur qayta saralash (Cross-Encoder)"* belgisi yoqilganda top-20 nomzod 118 MB INT8 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` neyron tarmog'i orqali so'rov+parcha juftligi sifatida qayta baholanadi.
 - **Har bir brauzer sessiyasi uchun alohida maxfiylik (Session Isolation):** Login talab qilmagan holda har bir foydalanuvchiga noyob Django `session_key` beriladi. Foydalanuvchi yuklagan PDF'lar faqat uning o'z sessiyasida ko'rinadi va qidiriladi; boshqa tashrif buyuruvchilar ularni ko'ra olmaydi yoki o'chira olmaydi (`404`). Umumiy namuna fayllar o'chirilsa, faqat o'sha sessiyada yashiriladi (`hidden_sample_ids`).
 - **Aloqador so'zlar va ma'nodosh iboralarni ajratib ko'rsatish (Highlighting):** Natija parchalarida va to'liq sahifa modalida so'rovdagi so'z o'zaklari (sariq), ma'nodosh o'zbekcha sinonimlar — lotin↔kirill va `q→g'` almashinuvi bilan (yashil), so'z mosligi bo'lmagan sof parafraza holatlarida esa semantik jihatdan eng yaqin jumla (ko'k) ajratib ko'rsatiladi.
 - **To'liq sahifani ko'rish modali va PDF'ni aniq sahifada ochish:** `PDF da ochish (N-sahifa) ↗` havolasi faylni brauzerda `#page=N` da ochadi.
-- **Hujjat bo'yicha filtr, skanerlangan sahifa ogohlantirishi, SHA-256 dublikat himoyasi va JSON API** (`/api/search/`, `/api/documents/`, `/api/documents/upload/`, `/api/health/`).
+- **Hujjat bo'yicha filtr, SHA-256 dublikat himoyasi va JSON API** (`/api/search/`, `/api/documents/`, `/api/documents/upload/`, `/api/health/`).
 
 ---
 
@@ -176,13 +186,14 @@ Sinov uchun `sample_docs/` papkasidagi 7 ta rasmiy o'zbek tilidagi PDF hujjat (j
 
 ## 5. Tizim qaysi holatlarda yaxshi ishlamaydi va uni qanday yaxshilash mumkin?
 
+Dastlabki cheklovlarning 5 tasi tizimga bevosita joriy etildi (**Tesseract `uzb/uzb_cyrl` OCR**, **Markdown jadval ajratish**, **Cross-Encoder qayta saralash**, **sahifalararo `N–M-sahifa` ko'prik bo'laklar**, **ONNX INT8 tezlashtirish** va **Celery + Redis masshtablash**). Qolgan real cheklovlar va keyingi bosqich rejalari:
+
 | Cheklov / muammoli holat | Sababi | Qanday yaxshilash mumkin |
 |---|---|---|
-| **1. Skanerlangan (rasm ko'rinishidagi) PDF fayllar** | `PyMuPDF` faqat matn qatlami (text layer) bor PDF'lardan matn ajratadi; skanerlangan sahifalar bo'sh chiqadi (tizim bu haqda ogohlantirish chiqaradi). | Bo'sh sahifalar aniqlanganda avtomatik OCR (`Tesseract uzb/uzb_cyrl` yoki `PaddleOCR`) quvurini ishga tushirish. |
-| **2. Murakkab jadvallar, grafik va formulalar** | Ko'p ustunli jadvallar oddiy matnga o'tganda ustun-qator bog'liqligi qisman buzilishi mumkin. | Layout-aware parserlar (`Docling`, `pdfplumber` jadval ekstraktori) yordamida jadvallarni Markdown formatida ajratib indekslash. |
-| **3. Tor soha o'zbekcha parafrazalari va murakkab savollar** | Umumiy ko'p tilli bi-encoder modellari ingliz/rus tillariga nisbatan o'zbek tilida kamroq korpusda o'qitilgan. | 1) Ikki bosqichli qidiruv: top-30 nomzodni **Cross-Encoder reranker** (`BAAI/bge-reranker-v2-m3`) bilan qayta saralash.<br>2) O'zbek tilidagi domen savol-javob juftliklarida modelni **LoRA / contrastive fine-tuning** qilish. |
-| **4. Sahifa chegarasida bo'linib qolgan uzun fikrlar** | Aniq sahifa raqamini saqlash uchun bo'laklash sahifa kesimida qilinadi. | Sahifa chegarasida 20–30 so'zlik *cross-page* bog'lovchi bo'lak yaratib, `sahifa_boshi–sahifa_oxiri` oralig'ini ko'rsatish. |
-| **5. Juda katta korpuslar (yuzlab kitoblar) va yuqori yuklama** | Hozirgi arxitektura 5–20 ta hujjat uchun yengil bitta jarayonli CPU worker bilan ishlaydi. | Indekslashni `Celery + Redis` workerlarga ajratish, modelni **ONNX INT8** formatiga o'tkazish (2–3x tezroq CPU) yoki GPU server ishlatish. |
+| **1. Juda past sifatli / qiyshiq skanerlar va qo'lyozmalar** | `Tesseract OCR` toza skanerlarda yaxshi ishlaydi, lekin qiyshiq, soyali yoki qo'lyozma sahifalarda xatolik qilishi mumkin. | OCR'dan oldin tasvirni tekislash/shovqin tozalash (`OpenCV deskew + adaptive threshold`) yoki VLM-asosli OCR (`PaddleOCR` / `Surya`) qo'shish. |
+| **2. Grafiklar, chizmalar va murakkab matematik formulalar** | Jadval ekstraktori matnli jadvallarni Markdown qiladi, ammo rasm ko'rinishidagi diagramma va formulalar ma'nosi to'liq chiqmaydi. | Multimodallik (`Docling` formula parseri yoki lokal Vision-Language model orqali diagrammalarga matnli tavsif yaratish). |
+| **3. Tor soha o'zbekcha terminlari (tibbiyot, muhandislik, soliq kodeksi)** | Umumiy ko'p tilli `e5-base` va `mmarco` reranker modellari tor o'zbekcha soha ma'lumotlarida alohida o'qitilmagan. | O'zbek tilidagi soha savol-javob juftliklarida embedding va reranker modellarini **LoRA / contrastive fine-tuning** qilish (yoki GPU serverda `BAAI/bge-reranker-v2-m3` ishlatish). |
+| **4. Cloud Run bepul rejimida uzoq tanaffusdan keyingi birinchi so'rov** | `min-instances=0` bo'lgani uchun bo'sh turganda konteyner uxlaydi; ONNX INT8 sovuq startni keskin qisqartirgan bo'lsa-da, birinchi so'rov bir necha soniya olishi mumkin. | Production yuklamada Cloud Run'da `--min-instances=1` yoqish va yuklangan PDF'larni doimiy saqlash uchun **Cloud SQL (pgvector) + Cloud Storage (GCS)** ga ulash. |
 
 ---
 
@@ -191,27 +202,30 @@ Sinov uchun `sample_docs/` papkasidagi 7 ta rasmiy o'zbek tilidagi PDF hujjat (j
 ```text
 hujjat-qidiruv/
 ├── docker-compose.yml              # PostgreSQL 16 (pgvector) + Django web servisi
-├── Dockerfile                      # Python 3.12-slim + CPU PyTorch + Gunicorn
-├── Dockerfile.cloudrun             # Google Cloud Run (SQLite + pre-indexed sample PDFs)
+├── docker-compose.scale.yml        # Ixtiyoriy Redis + gorizontal Celery workerlar
+├── Dockerfile                      # Python 3.12-slim + Tesseract OCR (uzb/uzb_cyrl) + ONNX/CPU PyTorch
+├── Dockerfile.cloudrun             # Google Cloud Run (ONNX INT8 + pre-indexed 7 ta Stat.uz PDF)
 ├── cloudbuild.yaml                 # GCP Cloud Build avtomatik deploy konfiguratsiyasi
 ├── entrypoint.sh                   # Migratsiya, collectstatic va serverni ishga tushirish
 ├── requirements.txt                # Python kutubxonalari
-├── config/                         # Django sozlamalari va URL marshrutlari
+├── config/                         # Django sozlamalari, URL va Celery konfiguratsiyasi
 ├── search_app/
-│   ├── models.py                   # Document (session_key + is_sample), DocumentPage, DocumentChunk
-│   ├── migrations/                 # PostgreSQL + pgvector HNSW migratsiyalari
-│   ├── migrations_sqlite/          # Cloud Run SQLite migratsiyalari
+│   ├── models.py                   # Document (session_key, OCR/jadval), DocumentPage, DocumentChunk (page_end)
+│   ├── migrations/                 # PostgreSQL + pgvector HNSW migratsiyalari (0001–0003)
+│   ├── migrations_sqlite/          # Cloud Run SQLite migratsiyalari (0001–0003)
+│   ├── tasks.py                    # Celery asinxron indekslash vazifasi
 │   ├── services/
-│   │   ├── pdf_extractor.py        # PyMuPDF sahifama-sahifa matn ajratish
-│   │   ├── text_processing.py      # O'zbekcha normalizatsiya, header/shovqin tozalash, chunking, sinonimlar
-│   │   ├── embeddings.py           # Lokal multilingual-e5-base va kosinus kalibratsiyasi
-│   │   ├── indexer.py              # Indekslash quvuri va fon ishchisi
-│   │   ├── search.py               # Standart Gibrid (Dense + Leksik Noisy-OR) va Semantik qidiruv
+│   │   ├── pdf_extractor.py        # PyMuPDF + Markdown jadval ajratish + Tesseract OCR fallback
+│   │   ├── text_processing.py      # O'zbekcha normalizatsiya, chunking, cross-page ko'prik, sinonimlar
+│   │   ├── embeddings.py           # Lokal multilingual-e5-base (ONNX INT8 / PyTorch)
+│   │   ├── reranker.py             # Ikki bosqichli Cross-Encoder reranker (ONNX INT8)
+│   │   ├── indexer.py              # Indekslash quvuri, fon ishchisi va Celery dispetcheri
+│   │   ├── search.py               # Standart Gibrid (Noisy-OR) + ixtiyoriy Cross-Encoder qidiruv
 │   │   └── highlighter.py          # O'zbekcha o'zak, ma'nodosh, lotin↔kirill va jumla ajratib ko'rsatish
 │   ├── views.py                    # Veb-interfeys, sessiya maxfiyligi va JSON API
-│   ├── templates/ & static/        # O'zbek tilidagi interfeys (drag-and-drop, jonli progress, modal)
+│   ├── templates/ & static/        # O'zbek tilidagi interfeys (Cross-Encoder toggle, OCR/jadval/sahifa oralig'i)
 │   ├── management/commands/        # load_samples.py — sample_docs/ PDF'larini yuklash
-│   └── tests/                      # 16 ta unit va integratsiya testi (Postgres & SQLite)
+│   └── tests/                      # 19 ta unit va integratsiya testi (OCR, jadval, cross-page, reranker)
 ├── sample_docs/                    # 7 ta rasmiy o'zbek tilidagi PDF hujjat
 └── docs/screenshots/               # Haqiqiy brauzer skrinshotlari
 ```

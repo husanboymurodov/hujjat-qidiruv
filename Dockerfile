@@ -7,10 +7,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# System dependencies for PyMuPDF, psycopg, and DejaVu fonts (for sample PDFs)
+# System dependencies: libpq, DejaVu Unicode fonts, and Tesseract OCR (Uzbek Latin/Cyrillic + Russian + English)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     fonts-dejavu-core \
+    tesseract-ocr \
+    tesseract-ocr-uzb \
+    tesseract-ocr-uzb-cyrl \
+    tesseract-ocr-rus \
+    tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
 # Install CPU-only PyTorch first to avoid ~2.5GB of unnecessary NVIDIA CUDA libraries

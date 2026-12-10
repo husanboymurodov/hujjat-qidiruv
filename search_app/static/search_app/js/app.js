@@ -4,6 +4,7 @@
     const searchBtn = document.getElementById("searchBtn");
     const docFilter = document.getElementById("docFilter");
     const modeSelect = document.getElementById("modeSelect");
+    const rerankToggle = document.getElementById("rerankToggle");
 
     const resultsSection = document.getElementById("resultsSection");
     const resultsMeta = document.getElementById("resultsMeta");
@@ -109,6 +110,12 @@
             if (doc.chunk_count > 0) {
                 metaParts.push(`<span>· ${doc.chunk_count} bo'lak</span>`);
             }
+            if (doc.tables_count > 0 && doc.status === "ready") {
+                metaParts.push(`<span>· ${doc.tables_count} ta jadval</span>`);
+            }
+            if (doc.ocr_pages_count > 0 && doc.status === "ready") {
+                metaParts.push(`<span class="ocr-note">· ${doc.ocr_pages_count} sahifa OCR</span>`);
+            }
             if (doc.empty_pages_count > 0 && doc.status === "ready") {
                 metaParts.push(`<span class="warn-note">· ${doc.empty_pages_count} ta matnsiz sahifa</span>`);
             }
@@ -167,7 +174,8 @@
     function renderSearchResults(data) {
         resultsSection.classList.remove("hidden");
         const modeLabel = data.mode === "hybrid" ? "Gibrid rejim" : "Semantik rejim";
-        resultsMeta.innerHTML = `"${escapeHtml(data.query)}" so'rovi bo'yicha <strong>${data.results.length}</strong> ta eng yaqin natija · ${data.searched_documents} ta hujjat (${data.searched_chunks} bo'lak) ichidan ${data.elapsed_ms} ms da topildi (${modeLabel})`;
+        const rerankTag = data.reranked ? " + Cross-Encoder" : "";
+        resultsMeta.innerHTML = `"${escapeHtml(data.query)}" so'rovi bo'yicha <strong>${data.results.length}</strong> ta eng yaqin natija · ${data.searched_documents} ta hujjat (${data.searched_chunks} bo'lak) ichidan ${data.elapsed_ms} ms da topildi (${modeLabel}${rerankTag})`;
 
         if (!data.results.length) {
             resultsList.innerHTML = `
@@ -180,9 +188,15 @@
 
         resultsList.innerHTML = data.results.map((item) => {
             const cls = simClass(item.similarity_percent);
-            const scoreDetail = data.mode === "hybrid"
-                ? `cos: ${item.raw_cosine} · leksik: ${item.lexical_score}%`
-                : `cos: ${item.raw_cosine}`;
+            const parts = [`cos: ${item.raw_cosine}`];
+            if (data.mode === "hybrid") {
+                parts.push(`leksik: ${item.lexical_score}%`);
+            }
+            if (item.rerank_score !== null && item.rerank_score !== undefined) {
+                parts.push(`rerank: ${item.rerank_score}%`);
+            }
+            const scoreDetail = parts.join(" · ");
+            const pageLabel = item.page_label || `${item.page_number}-sahifa`;
 
             return `
                 <article class="result-card">
@@ -190,7 +204,7 @@
                         <div class="result-source">
                             <span class="rank-badge">#${item.rank}</span>
                             <span class="doc-name" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</span>
-                            <span class="page-badge">${item.page_number}-sahifa</span>
+                            <span class="page-badge">${escapeHtml(pageLabel)}</span>
                         </div>
                         <div class="similarity-box" title="Xom kosinus o'xshashligi: ${item.raw_cosine}">
                             <div class="sim-label-row">
@@ -241,6 +255,9 @@
         });
         if (docFilter.value) {
             params.set("doc", docFilter.value);
+        }
+        if (rerankToggle && rerankToggle.checked) {
+            params.set("rerank", "1");
         }
 
         // Update browser URL so results can be shared/reloaded

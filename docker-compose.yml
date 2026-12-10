@@ -29,6 +29,9 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-base}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-onnx}
+      RERANKER_ENABLED: ${RERANKER_ENABLED:-True}
+      OCR_ENABLED: ${OCR_ENABLED:-True}
       HF_HOME: /app/.cache/huggingface
       PRELOAD_MODEL: ${PRELOAD_MODEL:-True}
       AUTO_LOAD_SAMPLES: ${AUTO_LOAD_SAMPLES:-False}

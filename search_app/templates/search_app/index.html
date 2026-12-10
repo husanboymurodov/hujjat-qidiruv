@@ -95,6 +95,13 @@
                             </option>
                         </select>
                     </div>
+
+                    {% if reranker_available %}
+                    <label class="control-group checkbox-control" for="rerankToggle" title="Top-20 natijani Cross-Encoder neyron tarmog'i yordamida chuqur qayta saralaydi">
+                        <input type="checkbox" id="rerankToggle" name="rerank" value="1" {% if rerank %}checked{% endif %}>
+                        <span>Chuqur qayta saralash (Cross-Encoder)</span>
+                    </label>
+                    {% endif %}
                 </div>
             </form>
 
@@ -141,7 +148,7 @@
                                 <div class="result-source">
                                     <span class="rank-badge">#{{ item.rank }}</span>
                                     <span class="doc-name" title="{{ item.filename }}">{{ item.filename }}</span>
-                                    <span class="page-badge">{{ item.page_number }}-sahifa</span>
+                                    <span class="page-badge">{{ item.page_label }}</span>
                                 </div>
                                 <div class="similarity-box" title="Xom kosinus o'xshashligi: {{ item.raw_cosine }}">
                                     <div class="sim-label-row">
@@ -177,7 +184,7 @@
                                     PDF da ochish ({{ item.page_number }}-sahifa) ↗
                                 </a>
                                 <span class="raw-score">
-                                    cos: {{ item.raw_cosine }}{% if search_response.mode == 'hybrid' %} · leksik: {{ item.lexical_score }}%{% endif %}
+                                    cos: {{ item.raw_cosine }}{% if search_response.mode == 'hybrid' %} · leksik: {{ item.lexical_score }}%{% endif %}{% if item.rerank_score is not None %} · rerank: {{ item.rerank_score }}%{% endif %}
                                 </span>
                             </div>
                         </article>
@@ -238,6 +245,12 @@
                                 {% endif %}
                                 {% if doc.chunk_count > 0 %}
                                     <span>· {{ doc.chunk_count }} bo'lak</span>
+                                {% endif %}
+                                {% if doc.tables_count > 0 and doc.status == 'ready' %}
+                                    <span>· {{ doc.tables_count }} ta jadval</span>
+                                {% endif %}
+                                {% if doc.ocr_pages_count > 0 and doc.status == 'ready' %}
+                                    <span class="ocr-note">· {{ doc.ocr_pages_count }} sahifa OCR</span>
                                 {% endif %}
                                 {% if doc.empty_pages_count > 0 and doc.status == 'ready' %}
                                     <span class="warn-note">· {{ doc.empty_pages_count }} ta matnsiz sahifa</span>
@@ -306,7 +319,7 @@
     <footer class="footer">
         <div class="container footer-inner">
             <span>HujjatQidiruv · Ochiq manbali lokal semantik qidiruv tizimi</span>
-            <span>Model: <code>{{ model_name }}</code> · {{ db_backend_label }}</span>
+            <span>Model: <code>{{ model_name }}</code> ({{ embedding_backend }}) · {{ db_backend_label }}</span>
         </div>
     </footer>
 

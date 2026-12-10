@@ -27,6 +27,7 @@ from search_app.services.highlighter import (
     extract_related_roots,
     highlight_passage,
 )
+from search_app.services.reranker import RerankerService
 from search_app.services.text_processing import (
     build_uzbek_synonym_rewrite,
     normalize_for_lexical,
@@ -43,6 +44,7 @@ class SearchResult:
     filename: str
     title: str
     page_number: int
+    page_end: int
     chunk_id: int
     snippet: str
     highlighted_snippet: str
@@ -50,6 +52,13 @@ class SearchResult:
     similarity_percent: float
     raw_cosine: float
     lexical_score: float
+    rerank_score: float | None = None
+
+    @property
+    def page_label(self) -> str:
+        if self.page_end > self.page_number:
+            return f"{self.page_number}–{self.page_end}-sahifa"
+        return f"{self.page_number}-sahifa"
 
 
 @dataclass(frozen=True)
@@ -62,6 +71,7 @@ class SearchResponse:
     elapsed_ms: int
     searched_documents: int
     searched_chunks: int
+    reranked: bool = False
 
 
 def _extract_query_keyword_groups(clean_query: str) -> list[set[str]]:
@@ -194,6 +204,7 @@ def search_documents(
     top_k: int | None = None,
     document_id: int | None = None,
     mode: str = "hybrid",
+    rerank: bool = False,
     session_key: str | None = None,
     hidden_sample_ids: set[int] | None = None,
 ) -> SearchResponse:
@@ -344,19 +355,44 @@ def search_documents(
 
         scored_candidates.append((final_pct, raw_cos, lex_pct, chunk))
 
-    # Strict descending sort by final similarity percentage, tie-broken by lexical then raw cosine
+    # Strict descending sort by stage-1 similarity percentage, tie-broken by lexical then raw cosine
     scored_candidates.sort(key=lambda item: (item[0], item[2], item[1]), reverse=True)
 
-    # Prefer distinct (document_id, page_number) hits first so overlapping chunks
-    # on the same page don't crowd out other relevant pages. If the corpus has
-    # fewer than `limit` distinct pages, fill remaining slots with secondary chunks.
+    # Optional Stage-2 Cross-Encoder reranking on top-N candidates
+    rerank_scores_by_id: dict[int, float] = {}
+    did_rerank = False
+    if rerank and getattr(settings, "RERANKER_ENABLED", True) and scored_candidates:
+        top_n = min(len(scored_candidates), getattr(settings, "RERANKER_TOP_N", 20))
+        top_slice = scored_candidates[:top_n]
+        try:
+            ce_scores = RerankerService.get_instance().score_pairs(
+                clean_query, [item[3].content for item in top_slice]
+            )
+            reranked_slice: list[tuple[float, float, float, DocumentChunk]] = []
+            for (stage1_pct, raw_cos, lex_pct, chunk), ce_pct in zip(top_slice, ce_scores):
+                rerank_scores_by_id[chunk.id] = ce_pct
+                weight_s1 = 0.60 if lex_pct >= 75.0 else 0.50
+                blended_pct = round(
+                    min(100.0, weight_s1 * stage1_pct + (1.0 - weight_s1) * ce_pct),
+                    1,
+                )
+                reranked_slice.append((blended_pct, raw_cos, lex_pct, chunk))
+            reranked_slice.sort(key=lambda item: (item[0], item[2], item[1]), reverse=True)
+            scored_candidates = reranked_slice + scored_candidates[top_n:]
+            did_rerank = True
+        except Exception:  # noqa: BLE001
+            did_rerank = False
+
+    # Prefer distinct (document_id, page_number, page_end) hits first so overlapping
+    # chunks on the same page don't crowd out other relevant pages.
     selected: list[tuple[float, float, float, DocumentChunk]] = []
     overflow: list[tuple[float, float, float, DocumentChunk]] = []
-    seen_pages: set[tuple[int, int]] = set()
+    seen_pages: set[tuple[int, int, int]] = set()
 
     for item in scored_candidates:
         chunk = item[3]
-        page_key = (chunk.document_id, chunk.page_number)
+        p_end = chunk.page_end if chunk.page_end >= chunk.page_number else chunk.page_number
+        page_key = (chunk.document_id, chunk.page_number, p_end)
         if page_key not in seen_pages:
             seen_pages.add(page_key)
             selected.append(item)
@@ -386,6 +422,7 @@ def search_documents(
             query_vector=query_vector_np if idx <= 3 else None,
             embedder=embedder if idx <= 3 else None,
         )
+        p_end = chunk.page_end if chunk.page_end >= chunk.page_number else chunk.page_number
         results.append(
             SearchResult(
                 rank=idx,
@@ -393,6 +430,7 @@ def search_documents(
                 filename=chunk.document.original_filename,
                 title=chunk.document.title,
                 page_number=chunk.page_number,
+                page_end=p_end,
                 chunk_id=chunk.id,
                 snippet=chunk.content,
                 highlighted_snippet=hl.highlighted_html,
@@ -400,6 +438,7 @@ def search_documents(
                 similarity_percent=final_pct,
                 raw_cosine=round(raw_cos, 4),
                 lexical_score=lex_pct,
+                rerank_score=rerank_scores_by_id.get(chunk.id),
             )
         )
 
@@ -411,4 +450,5 @@ def search_documents(
         elapsed_ms=elapsed_ms,
         searched_documents=searched_docs,
         searched_chunks=searched_chunks,
+        reranked=did_rerank,
     )

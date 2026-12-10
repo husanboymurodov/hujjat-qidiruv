@@ -17,7 +17,10 @@ from django.db import close_old_connections, transaction
 from search_app.models import Document, DocumentChunk, DocumentPage
 from search_app.services.embeddings import EmbeddingService
 from search_app.services.pdf_extractor import extract_pdf_pages
-from search_app.services.text_processing import chunk_page_text
+from search_app.services.text_processing import (
+    build_cross_page_bridge_chunk,
+    chunk_page_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,8 @@ def index_document(document_id: int) -> bool:
         Document.objects.filter(pk=doc.id).update(
             page_count=extracted.page_count,
             empty_pages_count=extracted.empty_pages_count,
+            ocr_pages_count=extracted.ocr_pages_count,
+            tables_count=extracted.tables_count,
         )
 
         embedder = EmbeddingService.get_instance()
@@ -56,6 +61,9 @@ def index_document(document_id: int) -> bool:
         total_chunks = 0
         # Process in page batches so progress updates smoothly in the UI
         batch_pages: list[tuple[DocumentPage, list]] = []
+        prev_page_obj: DocumentPage | None = None
+        prev_page_data = None
+        bridge_words = getattr(settings, "CROSS_PAGE_BRIDGE_WORDS", 35)
 
         for page_data in extracted.pages:
             # Verify document hasn't been deleted mid-indexing
@@ -79,7 +87,26 @@ def index_document(document_id: int) -> bool:
                 overlap_words=settings.CHUNK_OVERLAP_WORDS,
                 min_words=settings.CHUNK_MIN_WORDS,
             )
+
+            # Create cross-page bridge chunk connecting end of previous page & start of this page
+            if (
+                prev_page_obj is not None
+                and prev_page_data is not None
+                and bridge_words > 0
+            ):
+                bridge = build_cross_page_bridge_chunk(
+                    prev_page_data.page_number,
+                    prev_page_data.text,
+                    page_data.page_number,
+                    page_data.text,
+                    bridge_words=bridge_words,
+                )
+                if bridge is not None:
+                    batch_pages.append((prev_page_obj, [bridge]))
+
             batch_pages.append((page_obj, page_chunks))
+            prev_page_obj = page_obj
+            prev_page_data = page_data
 
             # Flush every 8 pages (or at end of document) for fast batched encoding
             if (
@@ -101,6 +128,7 @@ def index_document(document_id: int) -> bool:
                             document_id=doc.id,
                             page=p_obj,
                             page_number=chunk.page_number,
+                            page_end=chunk.effective_page_end,
                             chunk_index=chunk.chunk_index,
                             content=chunk.content,
                             normalized_content=chunk.normalized_content,
@@ -251,3 +279,16 @@ class BackgroundIndexer:
 
             self._wake_event.wait(timeout=2.0)
             self._wake_event.clear()
+
+
+def dispatch_document_indexing(document_ids: list[int]) -> None:
+    """Queue indexing via Celery when CELERY_BROKER_URL is set, else wake local thread."""
+    if not document_ids:
+        return
+    if getattr(settings, "USE_CELERY", False):
+        from search_app.tasks import index_document_task
+
+        for doc_id in document_ids:
+            index_document_task.delay(doc_id)
+    else:
+        BackgroundIndexer.get_instance().notify()

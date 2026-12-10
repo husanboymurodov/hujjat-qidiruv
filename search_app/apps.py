@@ -28,7 +28,7 @@ class SearchAppConfig(AppConfig):
     verbose_name = "Hujjatlar bo'yicha ma'no qidiruvi"
 
     def ready(self) -> None:
-        if not settings.START_INDEXER_WORKER:
+        if not settings.START_INDEXER_WORKER or getattr(settings, "USE_CELERY", False):
             return
 
         # Skip during non-server management commands
