@@ -223,9 +223,9 @@ hujjat-qidiruv/
 │   │   ├── search.py               # Standart Gibrid (Noisy-OR) + ixtiyoriy Cross-Encoder qidiruv
 │   │   └── highlighter.py          # O'zbekcha o'zak, ma'nodosh, lotin↔kirill va jumla ajratib ko'rsatish
 │   ├── views.py                    # Veb-interfeys, sessiya maxfiyligi va JSON API
-│   ├── templates/ & static/        # O'zbek tilidagi interfeys (Cross-Encoder toggle, OCR/jadval/sahifa oralig'i)
+│   ├── templates/ & static/        # Ko'p tilli interfeys (UZ/EN/RU), Yorug'/Qorong'i/Tizim mavzulari, Cross-Encoder toggle
 │   ├── management/commands/        # load_samples.py — sample_docs/ PDF'larini yuklash
-│   └── tests/                      # 19 ta unit va integratsiya testi (OCR, jadval, cross-page, reranker)
+│   └── tests/                      # 21 ta unit va integratsiya testi (OCR, jadval, cross-page, reranker, ko'p tilli)
 ├── sample_docs/                    # 7 ta rasmiy o'zbek tilidagi PDF hujjat
 └── docs/screenshots/               # Haqiqiy brauzer skrinshotlari
 ```

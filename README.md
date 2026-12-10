@@ -193,9 +193,9 @@ hujjat-qidiruv/
 │   │   ├── search.py               # Default Hybrid (Dense + Multilingual Lexical Noisy-OR) + Cross-Encoder
 │   │   └── highlighter.py          # Direct stems, cross-lingual synonyms, and semantic sentence highlighting
 │   ├── views.py                    # Web UI, per-session privacy, and JSON API endpoints
-│   ├── templates/ & static/        # Multilingual UI (UZ / EN / RU), drag-and-drop upload, page modal
+│   ├── templates/ & static/        # Multilingual UI (UZ / EN / RU), Light/Dark/System themes, drag-and-drop upload, page modal
 │   ├── management/commands/        # load_samples.py — indexes PDFs from sample_docs/
-│   └── tests/                      # 20 unit & integration tests (OCR, tables, cross-page, reranker, cross-lingual)
+│   └── tests/                      # 21 unit & integration tests (OCR, tables, cross-page, reranker, cross-lingual)
 ├── sample_docs/                    # 7 official Uzbek PDF documents
 ├── docs/screenshots/               # Live browser screenshots
 ├── README.md                       # English documentation

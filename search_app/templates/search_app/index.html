@@ -5,6 +5,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HujjatQidiruv — Hujjatlar ichidan ma'no bo'yicha qidiruv</title>
+    <script>
+        (function () {
+            try {
+                var pref = localStorage.getItem("hq_theme") || "system";
+                var dark = pref === "dark" || (pref === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+                document.documentElement.dataset.theme = dark ? "dark" : "light";
+                document.documentElement.dataset.themePreference = pref;
+            } catch (e) {}
+        })();
+    </script>
     <link rel="stylesheet" href="{% static 'search_app/css/style.css' %}">
 </head>
 <body>
@@ -37,10 +47,32 @@
                         <strong id="statTotalChunks">{{ stats.total_chunks }}</strong> <span data-i18n="statChunks">bo'lak</span>
                     </span>
                 </div>
-                <div class="lang-switcher" role="group" aria-label="Language switcher">
-                    <button type="button" class="lang-btn active" data-lang="uz">UZ</button>
-                    <button type="button" class="lang-btn" data-lang="en">EN</button>
-                    <button type="button" class="lang-btn" data-lang="ru">RU</button>
+                <div class="topbar-controls">
+                    <div class="theme-switcher" role="group" aria-label="Theme switcher">
+                        <button type="button" class="theme-btn" data-theme-value="light" data-i18n-title="themeLight" title="Yorug' rejim" aria-label="Light mode">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="4"/>
+                                <path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+                            </svg>
+                        </button>
+                        <button type="button" class="theme-btn active" data-theme-value="system" data-i18n-title="themeSystem" title="Tizim rejimi" aria-label="System theme">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="2" y="3" width="20" height="14" rx="2"/>
+                                <line x1="8" y1="21" x2="16" y2="21"/>
+                                <line x1="12" y1="17" x2="12" y2="21"/>
+                            </svg>
+                        </button>
+                        <button type="button" class="theme-btn" data-theme-value="dark" data-i18n-title="themeDark" title="Qorong'i rejim" aria-label="Dark mode">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="lang-switcher" role="group" aria-label="Language switcher">
+                        <button type="button" class="lang-btn active" data-lang="uz">UZ</button>
+                        <button type="button" class="lang-btn" data-lang="en">EN</button>
+                        <button type="button" class="lang-btn" data-lang="ru">RU</button>
+                    </div>
                 </div>
             </div>
         </div>

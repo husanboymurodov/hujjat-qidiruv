@@ -38,6 +38,9 @@
         uz: {
             pageTitle: "HujjatQidiruv — Hujjatlar ichidan ma'no bo'yicha qidiruv",
             brandSub: "Ko'p tilli PDF semantik qidiruv",
+            themeLight: "Yorug' rejim",
+            themeSystem: "Tizim rejimi (avto)",
+            themeDark: "Qorong'i rejim",
             statDocs: "hujjat",
             statDocsTitle: "Qidiruvga tayyor hujjatlar soni",
             statPages: "sahifa",
@@ -122,6 +125,9 @@
         en: {
             pageTitle: "HujjatQidiruv — Multilingual Semantic PDF Search",
             brandSub: "Multilingual PDF semantic search",
+            themeLight: "Light mode",
+            themeSystem: "System theme (auto)",
+            themeDark: "Dark mode",
             statDocs: "docs",
             statDocsTitle: "Ready documents indexed for search",
             statPages: "pages",
@@ -206,6 +212,9 @@
         ru: {
             pageTitle: "HujjatQidiruv — Мультиязычный поиск по смыслу в PDF",
             brandSub: "Поиск по смыслу в PDF",
+            themeLight: "Светлая тема",
+            themeSystem: "Системная тема (авто)",
+            themeDark: "Тёмная тема",
             statDocs: "док.",
             statDocsTitle: "Документов готово к поиску",
             statPages: "стр.",
@@ -891,6 +900,58 @@
             closePageModal();
         }
     });
+
+    // Light / Dark / System theme switcher with live OS preference tracking
+    const systemDarkQuery = window.matchMedia
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    let currentThemePref = "system";
+
+    function resolveTheme(pref) {
+        if (pref === "dark") return "dark";
+        if (pref === "light") return "light";
+        return systemDarkQuery && systemDarkQuery.matches ? "dark" : "light";
+    }
+
+    function applyTheme(pref) {
+        currentThemePref = ["light", "dark", "system"].includes(pref) ? pref : "system";
+        const effective = resolveTheme(currentThemePref);
+        document.documentElement.dataset.theme = effective;
+        document.documentElement.dataset.themePreference = currentThemePref;
+
+        document.querySelectorAll(".theme-btn").forEach((btn) => {
+            const isActive = btn.dataset.themeValue === currentThemePref;
+            btn.classList.toggle("active", isActive);
+            btn.setAttribute("aria-pressed", String(isActive));
+        });
+
+        try {
+            window.localStorage.setItem("hq_theme", currentThemePref);
+        } catch (_) {}
+    }
+
+    document.querySelectorAll(".theme-btn").forEach((btn) => {
+        btn.addEventListener("click", () => applyTheme(btn.dataset.themeValue));
+    });
+
+    if (systemDarkQuery) {
+        const handleSystemThemeChange = () => {
+            if (currentThemePref === "system") {
+                applyTheme("system");
+            }
+        };
+        if (typeof systemDarkQuery.addEventListener === "function") {
+            systemDarkQuery.addEventListener("change", handleSystemThemeChange);
+        } else if (typeof systemDarkQuery.addListener === "function") {
+            systemDarkQuery.addListener(handleSystemThemeChange);
+        }
+    }
+
+    let savedTheme = "system";
+    try {
+        savedTheme = window.localStorage.getItem("hq_theme") || "system";
+    } catch (_) {}
+    applyTheme(savedTheme);
 
     document.querySelectorAll(".lang-btn").forEach((btn) => {
         btn.addEventListener("click", () => applyUiLang(btn.dataset.lang));
