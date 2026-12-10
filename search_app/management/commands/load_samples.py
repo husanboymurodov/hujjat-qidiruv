@@ -53,7 +53,7 @@ class Command(BaseCommand):
                     file_hash=digest,
                     session_key="",
                     is_sample=True,
-                    status=Document.Status.PENDING,
+                    status=Document.Status.PROCESSING,
                 )
             self.stdout.write(f"Indekslanmoqda: {pdf_path.name} ...")
             ok = index_document(doc.id)
