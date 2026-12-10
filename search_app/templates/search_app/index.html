@@ -19,22 +19,22 @@
                         <line x1="13.5" y1="16.5" x2="16" y2="19"/>
                     </svg>
                 </span>
-                <div>
+                <div class="brand-text">
                     <span class="brand-title">HujjatQidiruv</span>
-                    <span class="brand-sub" data-i18n="brandSub">Ko'p tilli PDF hujjatlardan ma'no va kalit so'z bo'yicha qidiruv</span>
+                    <span class="brand-sub" data-i18n="brandSub">Ko'p tilli PDF semantik qidiruv</span>
                 </div>
             </a>
 
             <div class="topbar-right">
                 <div class="corpus-stats" id="corpusStats">
-                    <span class="stat-pill">
-                        <strong id="statReadyDocs">{{ stats.ready_documents }}</strong> / <span id="statTotalDocs">{{ stats.total_documents }}</span> <span data-i18n="statDocs">hujjat tayyor</span>
+                    <span class="stat-pill" data-i18n-title="statDocsTitle">
+                        <strong id="statReadyDocs">{{ stats.ready_documents }}</strong>/<span id="statTotalDocs">{{ stats.total_documents }}</span> <span data-i18n="statDocs">hujjat</span>
                     </span>
                     <span class="stat-pill">
                         <strong id="statTotalPages">{{ stats.total_pages }}</strong> <span data-i18n="statPages">sahifa</span>
                     </span>
                     <span class="stat-pill">
-                        <strong id="statTotalChunks">{{ stats.total_chunks }}</strong> <span data-i18n="statChunks">matn bo'lagi</span>
+                        <strong id="statTotalChunks">{{ stats.total_chunks }}</strong> <span data-i18n="statChunks">bo'lak</span>
                     </span>
                 </div>
                 <div class="lang-switcher" role="group" aria-label="Language switcher">
@@ -83,7 +83,7 @@
                             <option value="" data-i18n="allDocsOption">Barcha tayyor hujjatlar</option>
                             {% for doc in documents %}
                                 {% if doc.status == 'ready' %}
-                                <option value="{{ doc.id }}" {% if selected_doc_id == doc.id %}selected{% endif %}>
+                                <option value="{{ doc.id }}" data-filename="{{ doc.original_filename }}" data-pages="{{ doc.page_count }}" {% if selected_doc_id == doc.id %}selected{% endif %}>
                                     {{ doc.original_filename }} ({{ doc.page_count }} sahifa)
                                 </option>
                                 {% endif %}
@@ -155,11 +155,11 @@
                                 <div class="result-source">
                                     <span class="rank-badge">#{{ item.rank }}</span>
                                     <span class="doc-name" title="{{ item.filename }}">{{ item.filename }}</span>
-                                    <span class="page-badge">{{ item.page_label }}</span>
+                                    <span class="page-badge" data-page-start="{{ item.page_number }}" data-page-end="{{ item.page_end }}">{{ item.page_label }}</span>
                                 </div>
-                                <div class="similarity-box" title="Xom kosinus o'xshashligi: {{ item.raw_cosine }}">
+                                <div class="similarity-box" title="cos: {{ item.raw_cosine }}">
                                     <div class="sim-label-row">
-                                        <span class="sim-text">O'xshashlik</span>
+                                        <span class="sim-text" data-i18n="simLabel">O'xshashlik</span>
                                         <strong class="sim-pct {% if item.similarity_percent >= 70 %}sim-high{% elif item.similarity_percent >= 45 %}sim-mid{% else %}sim-low{% endif %}">
                                             {{ item.similarity_percent }}%
                                         </strong>
@@ -179,6 +179,7 @@
                                     data-doc-id="{{ item.document_id }}"
                                     data-page="{{ item.page_number }}"
                                     data-snippet="{{ item.snippet|escape }}"
+                                    data-i18n="viewFullPage"
                                 >
                                     To'liq sahifani ko'rish
                                 </button>
@@ -186,7 +187,8 @@
                                     href="/documents/{{ item.document_id }}/file/#page={{ item.page_number }}"
                                     target="_blank"
                                     rel="noopener"
-                                    class="btn-link"
+                                    class="btn-link open-pdf-link"
+                                    data-page="{{ item.page_number }}"
                                 >
                                     PDF da ochish ({{ item.page_number }}-sahifa) ↗
                                 </a>
@@ -198,7 +200,7 @@
                         {% endfor %}
                     {% else %}
                         <div class="empty-state">
-                            <p>Natija topilmadi. Avval kamida bitta PDF hujjat yuklang va uning "Qidiruvga tayyor" holatiga o'tishini kuting.</p>
+                            <p data-i18n="emptyResults">Natija topilmadi. Avval kamida bitta PDF hujjat yuklang va uning "Qidiruvga tayyor" holatiga o'tishini kuting.</p>
                         </div>
                     {% endif %}
                 {% endif %}
@@ -248,19 +250,19 @@
                             <div class="doc-meta-line">
                                 <span>{{ doc.file_size|filesizeformat }}</span>
                                 {% if doc.page_count > 0 %}
-                                    <span>· {{ doc.page_count }} sahifa</span>
+                                    <span data-meta-kind="pages" data-count="{{ doc.page_count }}">· {{ doc.page_count }} sahifa</span>
                                 {% endif %}
                                 {% if doc.chunk_count > 0 %}
-                                    <span>· {{ doc.chunk_count }} bo'lak</span>
+                                    <span data-meta-kind="chunks" data-count="{{ doc.chunk_count }}">· {{ doc.chunk_count }} bo'lak</span>
                                 {% endif %}
                                 {% if doc.tables_count > 0 and doc.status == 'ready' %}
-                                    <span>· {{ doc.tables_count }} ta jadval</span>
+                                    <span data-meta-kind="tables" data-count="{{ doc.tables_count }}">· {{ doc.tables_count }} ta jadval</span>
                                 {% endif %}
                                 {% if doc.ocr_pages_count > 0 and doc.status == 'ready' %}
-                                    <span class="ocr-note">· {{ doc.ocr_pages_count }} sahifa OCR</span>
+                                    <span class="ocr-note" data-meta-kind="ocr" data-count="{{ doc.ocr_pages_count }}">· {{ doc.ocr_pages_count }} sahifa OCR</span>
                                 {% endif %}
                                 {% if doc.empty_pages_count > 0 and doc.status == 'ready' %}
-                                    <span class="warn-note">· {{ doc.empty_pages_count }} ta matnsiz sahifa</span>
+                                    <span class="warn-note" data-meta-kind="empty" data-count="{{ doc.empty_pages_count }}">· {{ doc.empty_pages_count }} ta matnsiz sahifa</span>
                                 {% endif %}
                             </div>
                             {% if doc.status == 'processing' %}
@@ -268,7 +270,7 @@
                                 <div class="doc-progress-bar">
                                     <div class="doc-progress-fill" style="width: {{ doc.progress_percent }}%"></div>
                                 </div>
-                                <span class="doc-progress-text">{{ doc.indexed_pages }} / {{ doc.page_count|default:"?" }} sahifa</span>
+                                <span class="doc-progress-text" data-indexed="{{ doc.indexed_pages }}" data-total="{{ doc.page_count|default:'?' }}">{{ doc.indexed_pages }} / {{ doc.page_count|default:"?" }} sahifa</span>
                             </div>
                             {% endif %}
                             {% if doc.error_message %}
@@ -277,15 +279,15 @@
                         </div>
 
                         <div class="doc-right">
-                            <span class="status-badge status-{{ doc.status }}">
+                            <span class="status-badge status-{{ doc.status }}" data-status="{{ doc.status }}">
                                 {{ doc.get_status_display }}
                             </span>
                             {% if doc.status == 'error' %}
-                            <button type="button" class="btn btn-sm btn-secondary reindex-btn" data-doc-id="{{ doc.id }}">
+                            <button type="button" class="btn btn-sm btn-secondary reindex-btn" data-doc-id="{{ doc.id }}" data-i18n="retryBtn">
                                 Qayta urinish
                             </button>
                             {% endif %}
-                            <button type="button" class="btn btn-sm btn-danger delete-btn" data-doc-id="{{ doc.id }}" data-filename="{{ doc.original_filename }}">
+                            <button type="button" class="btn btn-sm btn-danger delete-btn" data-doc-id="{{ doc.id }}" data-filename="{{ doc.original_filename }}" data-i18n="deleteBtn">
                                 O'chirish
                             </button>
                         </div>
@@ -293,7 +295,7 @@
                     {% endfor %}
                 {% else %}
                     <div class="empty-state">
-                        <p>Hozircha birorta ham PDF hujjat yuklanmagan. Qidiruvni boshlash uchun yuqoridan PDF fayl yuklang.</p>
+                        <p data-i18n="emptyDocs">Hozircha birorta ham PDF hujjat yuklanmagan. Qidiruvni boshlash uchun yuqoridan PDF fayl yuklang.</p>
                     </div>
                 {% endif %}
             </div>
@@ -306,27 +308,27 @@
         <div class="modal-dialog">
             <div class="modal-header">
                 <div>
-                    <h3 id="modalTitle">Sahifa matni</h3>
+                    <h3 id="modalTitle" data-i18n="modalDefaultTitle">Sahifa matni</h3>
                     <p id="modalSubtitle" class="modal-subtitle"></p>
                 </div>
-                <button type="button" id="closeModalBtn" class="modal-close" aria-label="Yopish">&times;</button>
+                <button type="button" id="closeModalBtn" class="modal-close" aria-label="Close">&times;</button>
             </div>
-            <div class="modal-body" id="modalBody">
+            <div class="modal-body" id="modalBody" data-i18n="loading">
                 Yuklanmoqda...
             </div>
             <div class="modal-footer">
-                <a id="modalPdfLink" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+                <a id="modalPdfLink" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-i18n="modalOpenPdf">
                     PDF faylda ochish ↗
                 </a>
-                <button type="button" id="closeModalFooterBtn" class="btn btn-secondary btn-sm">Yopish</button>
+                <button type="button" id="closeModalFooterBtn" class="btn btn-secondary btn-sm" data-i18n="modalClose">Yopish</button>
             </div>
         </div>
     </div>
 
     <footer class="footer">
         <div class="container footer-inner">
-            <span>HujjatQidiruv · Ochiq manbali lokal semantik qidiruv tizimi</span>
-            <span>Model: <code>{{ model_name }}</code> ({{ embedding_backend }}) · {{ db_backend_label }}</span>
+            <span data-i18n="footerTagline">HujjatQidiruv · Ochiq manbali lokal semantik qidiruv tizimi</span>
+            <span><span data-i18n="footerModel">Model</span>: <code>{{ model_name }}</code> ({{ embedding_backend }}) · {{ db_backend_label }}</span>
         </div>
     </footer>
 
