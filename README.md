@@ -1,169 +1,133 @@
-# HujjatQidiruv — Multilingual Semantic & Hybrid PDF Search
+# HujjatQidiruv
 
-> 🇺🇿 **[O'zbek tilidagi to'liq qo'llanma (Uzbek README) → README.uz.md](README.uz.md)**
+> 🇺🇿 **[O'zbek tilidagi qo'llanma → README.uz.md](README.uz.md)**
 
-**HujjatQidiruv** is an open-source Django web application for **cross-lingual semantic and hybrid search across PDF documents** (books, policies, statutes, and manuals). Query in **Uzbek (Latin or Cyrillic), English, Russian, or 100+ languages**—even when your query uses completely different wording or a different language than the source PDF—and get the top 10 closest passages with exact file name, page number (or cross-page range), highlighted matches, and calibrated similarity percentage.
+**Search inside PDFs by meaning — in any language.**
 
-- **Zero paid API keys:** 100% open-source local models (`ONNX INT8` quantized for fast CPU inference).
-- **Private by default:** No login required; each browser session is isolated so uploaded PDFs and deletions remain private to that visitor.
-- **One-command deployment:** Runs with PostgreSQL 16 + `pgvector` via Docker Compose, or serverless on Google Cloud Run.
+Upload PDF books, policies, or manuals and search them using everyday words, questions, or even a different language (Uzbek, English, Russian, and 100+ others). HujjatQidiruv finds the **top 10 closest passages** with the exact file name, page number, highlighted matches, and similarity score.
 
-**Live Demo (Google Cloud Run):** https://hujjat-qidiruv-p24olx43ea-as.a.run.app
+- **No paid API keys** — runs 100% locally with open-source models.
+- **Works across languages** — search in English or Russian across Uzbek PDFs (and vice versa), with a built-in **UZ / EN / RU** interface.
+- **Handles real PDFs** — built-in OCR for scanned pages, table extraction, and cross-page matching.
+- **Private & comfortable** — no login needed (every browser session is isolated), plus **Light / Dark / System** themes.
+- **One-command setup** — runs via Docker Compose with PostgreSQL + `pgvector`.
 
-![Main page and uploaded documents](docs/screenshots/00_asosiy_sahifa_va_hujjatlar.png)
+**Live Demo:** https://hujjat-qidiruv-p24olx43ea-as.a.run.app
+
+![Main page in Light Mode (English)](docs/screenshots/00_asosiy_sahifa_va_hujjatlar.png)
+
+![Dark Mode with English-to-Uzbek cross-lingual search](docs/screenshots/00_dark_mode.png)
 
 ---
 
 ## 1. Quick Start, Ports & Shutdown
 
-Frontend (Django templates + static assets) and backend run together in a single service—no separate Node/React server is required.
+Frontend and backend run together inside a single Django app — no separate Node/React server needed.
 
-### Prerequisites
-- Docker & Docker Compose (`docker compose version`)
-- Recommended: 2+ GB RAM (4 GB ideal) and internet access on first run to download the ONNX INT8 model weights (`~278 MB` embedding + `~118 MB` reranker, persisted in the `model_cache` Docker volume).
-
-### Start the Application
+### Start
 ```bash
 git clone https://github.com/husanboymurodov/hujjat-qidiruv.git
 cd hujjat-qidiruv
 docker compose up --build -d
 ```
 
-### Which Port Does It Open On?
-- **Default port:** `8000` → open **`http://localhost:8000`** in your browser.
+- **Default URL:** **`http://localhost:8000`**
 - **Custom port** (if `8000` is busy):
   ```bash
   APP_PORT=8088 docker compose up --build -d
   ```
-  Then open **`http://localhost:8088`**.
-- **Follow logs:**
+- **View logs:** `docker compose logs -f web`
+- **Load the 7 sample Uzbek PDFs (optional):**
   ```bash
-  docker compose logs -f web
+  docker compose exec web python manage.py load_samples
+  ```
+- **Run tests:**
+  ```bash
+  docker compose exec web python manage.py test -v 2
   ```
 
-### Load Pre-Packaged Sample PDFs (Optional)
-`sample_docs/` includes 7 real official Uzbek PDF documents (189 pages total, 579+ chunks). Upload them via the browser or index them in one command:
+### Stop / Shut Down
 ```bash
-docker compose exec web python manage.py load_samples
+docker compose down      # Stop containers (keeps database, PDFs, and cached models)
+docker compose down -v   # Stop and delete all data & cached models
 ```
-
-### Run Automated Tests
-```bash
-docker compose exec web python manage.py test -v 2
-```
-
-### Stop / Shut Down the Project
-- **Stop containers** (keeps PostgreSQL data, uploaded PDFs, and cached model weights for fast restart):
-  ```bash
-  docker compose down
-  ```
-- **Full cleanup** (stops containers and removes database, media, and model cache volumes):
-  ```bash
-  docker compose down -v
-  ```
 
 ---
 
-## 2. Architecture & Engineering Decisions
+## 2. How It Works (Simple Overview)
 
 ```text
-PDF Upload ──► PyMuPDF (page-by-page text + layout-aware Markdown tables + header/footer stripping)
-           ──► Automatic Tesseract OCR fallback (uzb + uzb_cyrl + rus + eng for scanned pages)
-           ──► Multilingual & Uzbek normalization (apostrophes, hyphenated line wraps, noise filter)
-           ──► Page-level overlapping chunks (135 words, 30 overlap) + cross-page bridges (N–M pages)
-           ──► intfloat/multilingual-e5-base (ONNX INT8 278 MB, 100+ languages, 768-D vectors)
-           ──► PostgreSQL 16 + pgvector HNSW (Docker Compose)  |  SQLite + NumPy (Cloud Run)
-           ──► Default True Hybrid Search (Dense + Cross-Lingual Lexical Noisy-OR)
-           ──► Optional Stage-2 Cross-Encoder Reranker (mmarco-mMiniLMv2 ONNX INT8, 118 MB)
+PDF Upload ──► Extract text & Markdown tables (PyMuPDF) + OCR fallback for scans (Tesseract)
+           ──► Split into overlapping page chunks + cross-page bridges (Pages N–M)
+           ──► Convert text to vectors locally (multilingual-e5-base via ONNX Runtime)
+           ──► Store in PostgreSQL + pgvector (Docker) or SQLite + NumPy (Cloud Run)
+           ──► Hybrid Search (Semantic Vectors + Keyword/Stem Match)
+           ──► Optional Cross-Encoder Reranking for extra precision on complex queries
 ```
 
-### 2.1. Embedding Model Selection (Empirical CPU Benchmark)
-We benchmarked three open-source multilingual embedding models on CPU using paraphrased Uzbek retrieval queries:
-
-| Model | Weight Size | Encode 39 Chunks (CPU) | Top-1 Accuracy (6 queries) | Verdict |
-|---|---:|---:|---:|---|
-| `Qwen/Qwen3-Embedding-0.6B` | 1.19 GB | 38.6 s | 2 / 6 | Weaker on Uzbek paraphrases and slow on CPU |
-| `intfloat/multilingual-e5-large-instruct` | 1.12 GB | 52.4 s | 4 / 6 | Strong semantics, but too slow on CPU for 100-page PDFs |
-| **`intfloat/multilingual-e5-base` (ONNX INT8)** | **278 MB** *(1.11 GB FP32)* | **~2–4 s** | **4 / 6 → 5 / 6\*** | **10× faster on CPU, strong across 100+ languages (UZ/EN/RU/Cyrillic)** |
-
-*\*With cross-lingual concept blending and default hybrid retrieval, both paraphrased queries and rare exact keywords reach #1.*
-
-### 2.2. Cross-Lingual Search & UI (`UZ` | `EN` | `RU`)
-- **Cross-lingual retrieval:** Because `intfloat/multilingual-e5-base` and `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` share a 100-language vector space—augmented with a cross-lingual concept bridge (`Uzbek Latin/Cyrillic ↔ English ↔ Russian`)—you can search in **English** (`"how is salary calculated"`, `"beard dress code"`, `"conflict of interest"`) or **Russian** (`"конфиденциальность статистики"`, `"зарплата"`) across **Uzbek PDFs**, and vice versa.
-- **UI Language Switcher:** Switch the interface between **UZ** (default), **EN**, and **RU** with one click in the top bar (or via `?lang=en` / `?lang=ru`).
-
-### 2.3. Key Capabilities
-- **Default True Hybrid Search (Semantic + Independent Lexical):** Runs two independent retrieval channels (Dense Top-60 + Full-Corpus Multilingual Stem/Keyword Top-60) so rare words like `"soqolni"` or legal article numbers (`"245-modda"`) are never dropped from vector recall.
-- **Automatic OCR for Scanned PDFs:** Pages with `< 10` native words automatically fall back to **Tesseract OCR** (`uzb + uzb_cyrl + rus + eng`) and display an OCR page count badge.
-- **Structured Table Extraction:** Detects multi-column tables via PyMuPDF (`page.find_tables()`) and indexes them as Markdown tables preserving column-to-cell relationships.
-- **Cross-Page Context Bridging:** Generates 35+35-word bridge chunks across consecutive page boundaries so sentences split across page breaks are never missed, displaying exact page ranges (`16–17-sahifa`).
-- **Two-Stage Cross-Encoder Reranking:** Optional UI toggle (`Chuqur qayta saralash / Deep Reranking`) refines top-20 candidates using an ONNX INT8 multilingual Cross-Encoder (`118 MB`).
-- **Per-Session Privacy Isolation:** Every visitor gets an automatic Django `session_key`. Uploaded PDFs are visible, searchable, downloadable, and deletable **only** within that session (cross-session requests return `404`, missing CSRF returns `403`). Deleting a shared demo PDF hides it only for that session.
-- **Smart Highlighting:** Highlights direct query stems (yellow), semantically related / cross-lingual terms (green), and falls back to highlighting the single closest semantic sentence (blue) when zero words match.
-- **Horizontal Scaling (`Celery + Redis`):** Default deployment uses 2 lean containers (`db` + `web`). For high-volume corpora, scale workers horizontally with the included overlay:
+### Why We Chose This Stack
+- **Embedding model (`intfloat/multilingual-e5-base` via ONNX Runtime):** Benchmarked against `Qwen3-Embedding-0.6B` (slower, 2/6 top-1) and `multilingual-e5-large-instruct` (52s on CPU). `e5-base` runs ~10× faster on CPU while supporting 100+ languages (Uzbek Latin/Cyrillic, English, Russian, etc.).
+- **Default Hybrid Search:** Pure vector search can miss rare exact words or article numbers (`"soqolni"`, `"245-modda"`), while pure keyword search misses paraphrases. Running both channels together handles both cleanly.
+- **Optional Cross-Encoder (`mmarco-mMiniLMv2` ONNX INT8):** Quickly re-scores the top 20 candidates by reading the query and passage together when you want higher accuracy on tricky or cross-lingual questions.
+- **Per-Session Privacy:** Each visitor automatically gets an isolated Django session. Uploaded files are visible and deletable only in that browser session.
+- **Optional Horizontal Scaling:** For large document libraries, run with Redis + Celery workers:
   ```bash
   docker compose -f docker-compose.yml -f docker-compose.scale.yml up --build -d --scale worker=3
   ```
 
 ---
 
-## 3. How Similarity Percentage Is Calculated
+## 3. How Similarity % Is Calculated
 
-1. **Cosine Similarity:** Query vector $\mathbf{q}$ and chunk vector $\mathbf{d}$ are L2-normalized ($\|\mathbf{q}\| = \|\mathbf{d}\| = 1$):
-   $$\cos(\mathbf{q}, \mathbf{d}) = \mathbf{q} \cdot \mathbf{d} = 1 - \text{cosine\_distance}$$
-2. **Anisotropy Calibration (Contrast Rescaling):** Because contrastively trained E5 embeddings sit in a narrow cone (unrelated Uzbek passages cluster $\le 0.73$; strong matches fall in $[0.81, 0.87]$), raw cosine is linearly mapped into $[0\%, 100\%]$ without altering rank order:
+1. **Vector similarity:** Normalized query and passage vectors are compared with cosine similarity: $\cos(\mathbf{q}, \mathbf{d}) = \mathbf{q} \cdot \mathbf{d}$.
+2. **Calibration (`0–100%`):** Because E5 cosine scores cluster tightly (unrelated $\le 0.73$, strong matches $0.81\text{–}0.87$), raw cosine is linearly scaled into an intuitive `0–100%` score:
    $$s = \text{clamp}\!\left(\frac{\cos(\mathbf{q}, \mathbf{d}) - 0.73}{0.87 - 0.73},\ 0,\ 1\right)$$
-   The raw `cos` value is always displayed alongside the percentage for full transparency.
-3. **Hybrid Probabilistic Noisy-OR Fusion (Default):** Combines semantic score $s \in [0, 1]$ and IDF-weighted multilingual lexical score $l \in [0, 1]$:
-   $$\text{Similarity (\%)} = \left(1 - (1 - s)(1 - 0.72 \cdot l)\right) \times 100$$
-   - When $l = 0$ (pure paraphrase), $s$ is preserved with **zero penalty**.
-   - When an exact/rare keyword matches ($l \approx 1$), the passage is strongly promoted; when both semantic and lexical signals agree, scores reach 90–97%.
-4. **Optional Cross-Encoder Blending:** When enabled, top-20 scores blend stage-1 hybrid with Cross-Encoder sigmoid probability $\sigma(\text{logit}) \times 100$.
+3. **Hybrid fusion (Noisy-OR):** Semantic score $s$ and keyword score $l$ combine as:
+   $$\text{Score (\%)} = \left(1 - (1 - s)(1 - 0.72 \cdot l)\right) \times 100$$
+   Pure paraphrases ($l = 0$) keep their full semantic score with zero penalty; exact rare keywords ($l \approx 1$) get boosted to the top. Raw `cos`, `lexical`, and `rerank` scores are shown on every card.
 
 ---
 
-## 4. Evaluated Queries & Live Screenshots
+## 4. Example Searches & Live Screenshots
 
-Tested across 7 official Uzbek PDF documents in `sample_docs/` (**189 pages**, **579+ chunks**):
+Tested on 7 real official Uzbek PDFs in `sample_docs/` (**189 pages**, **799 chunks**):
 `O‘RQ-707 11.08.2021.pdf`, `PF-190 10.09.2026.pdf`, `PF-27 24.02.2025.pdf`, `PQ-75 24.02.2025.pdf`, `jamoa-shartnomasi_p12846.pdf`, `kiyinish-etikasi_p63727.pdf`, and `odob-axloq-qoidalari_p15399.pdf`.
 
-### 4.1. Query: *"ish haqi qanday hisoblanadi"* (How is salary calculated?)
-- **#1** `jamoa-shartnomasi_p12846.pdf`, **Page 16** (**95.7%**, `cos: 0.8484`) — employee wage calculation & statutory minimum pay provisions.
+### 1. Uzbek Semantic Query: *"ish haqi qanday hisoblanadi"*
+- **#1** `jamoa-shartnomasi_p12846.pdf` — **Page 16** (**95.5%**)
 
-![Query 1: salary calculation](docs/screenshots/01_ish_haqi.png)
+![Uzbek query: salary calculation](docs/screenshots/01_ish_haqi.png)
 
-### 4.2. Query: *"soqolni"* (Rare exact keyword — beard dress code)
-- **#1** `kiyinish-etikasi_p63727.pdf`, **Page 2** (**82.2%**, `lex: 100.0%`) — locates *"shuningdek **soqolni** o'stirgan holda ishga kelish mumkin emas"* at #1 out of 579 chunks with direct highlighting.
+### 2. Rare Exact Keyword: *"soqolni"*
+- **#1** `kiyinish-etikasi_p63727.pdf` — **Page 2** (**83.0%**, `lexical: 100%`)
 
-![Query 2: rare exact keyword soqolni](docs/screenshots/02_soqolni_kiyinish_etikasi.png)
+![Rare exact keyword: soqolni](docs/screenshots/02_soqolni_kiyinish_etikasi.png)
 
-### 4.3. Query: *"rasmiy statistika ma'lumotlari maxfiyligi"* (Statistical confidentiality)
-- **#1** `O‘RQ-707 11.08.2021.pdf`, **Page 10** (**96.6%**, `cos: 0.8530`) — statutory rules on confidential statistical data access.
+### 3. Russian → Uzbek Cross-Lingual Search (RU Dark Mode): *"конфиденциальность статистики"*
+- **#1** `O‘RQ-707 11.08.2021.pdf` — **Page 10** (**87.7%**, `273 ms`) — finds and highlights Uzbek *"maxfiy statistika"* from a Russian query.
 
-![Query 3: statistical confidentiality](docs/screenshots/03_statistika_maxfiyligi.png)
+![Russian to Uzbek search in Dark Mode](docs/screenshots/03_statistika_maxfiyligi.png)
 
-### 4.4. Query: *"odob axloq qoidalari manfaatlar to'qnashuvi"* (Ethics & conflict of interest)
-- **#1** `odob-axloq-qoidalari_p15399.pdf`, **Page 9** (**90.2%**, `cos: 0.8210`) — conflict-of-interest prevention and resolution procedures.
+### 4. English → Uzbek + Cross-Encoder Reranking: *"conflict of interest ethics"*
+- **#1** `odob-axloq-qoidalari_p15399.pdf` — **Page 9** (**64.1%**, `Cross-Encoder enabled`) — highlights Uzbek *"Manfaatlar to'qnashuvi"* and *"Odob-axloq"*.
 
-![Query 4: conflict of interest](docs/screenshots/04_odob_axloq_manfaatlar.png)
+![English to Uzbek search with Cross-Encoder](docs/screenshots/04_odob_axloq_manfaatlar.png)
 
-### 4.5. Query: *"yillik dam olish kunlari muddati"* (Semantic paraphrase → *"mehnat ta'tili"*)
-- **#1** `jamoa-shartnomasi_p12846.pdf`, **Page 13** (**89.8%**, `cos: 0.8374`) — highlights both *"dam olish kuni"* (yellow) and semantic synonym *"mehnat ta'tili / ta'tillar — 27 calendar days"* (green).
+### 5. Uzbek Paraphrase: *"yillik dam olish kunlari muddati"*
+- **#1** `jamoa-shartnomasi_p12846.pdf` — **Page 27** (**94.5%**) — matches *"dam olish"* and *"mehnat ta'tili"*.
 
-![Query 5: annual leave paraphrase](docs/screenshots/05_dam_olish_tatili.png)
+![Uzbek paraphrase: annual leave](docs/screenshots/05_dam_olish_tatili.png)
 
 ---
 
-## 5. Remaining Limitations & Future Roadmap
+## 5. Known Limitations & Next Improvements
 
-All five initial limitations have been addressed in code (**Tesseract Uzbek/Russian/English OCR**, **Markdown table extraction**, **Cross-Encoder reranking**, **cross-page context bridging**, **ONNX INT8 acceleration**, and **Celery + Redis scaling**). Remaining edge cases and next improvements:
-
-| Limitation | Cause | How to Improve |
+| Limitation | Why | How to Improve |
 |---|---|---|
-| **Low-quality / skewed scans & handwriting** | Tesseract works well on clean scans but degrades on skewed, noisy, or handwritten pages. | Add OpenCV pre-processing (deskew + adaptive thresholding) or a VLM OCR engine (`PaddleOCR` / `Surya`). |
-| **Charts, diagrams & math formulas** | Table extraction captures text tables, while embedded chart images/equations carry visual semantics. | Integrate layout/formula parsers (`Docling`) or generate captions for figure blocks with a local VLM. |
-| **Highly specialized domain jargon** | General multilingual bi-encoders and rerankers are not fine-tuned on niche local legal/medical corpora. | Fine-tune embeddings/reranker via LoRA contrastive learning on domain-specific Q&A pairs, or run `BAAI/bge-reranker-v2-m3` on GPU. |
-| **Serverless cold start & persistence on free Cloud Run** | `min-instances=0` scales to zero when idle; container disk is ephemeral. | Enable `--min-instances=1` and connect Cloud SQL (`pgvector`) + Google Cloud Storage (GCS) for permanent production persistence. |
+| **Skewed scans & handwriting** | Tesseract OCR works best on clean printed scans. | Add OpenCV deskew/denoise pre-processing or a VLM OCR engine (`PaddleOCR` / `Surya`). |
+| **Charts & complex formulas** | Tables are extracted as Markdown, but image charts/equations are not parsed. | Add a layout/formula parser (`Docling`) or local vision-language captioning. |
+| **Niche domain jargon** | General multilingual models aren't specialized for narrow legal/medical terms. | LoRA fine-tuning on domain Q&A pairs, or GPU-hosted `bge-reranker-v2-m3`. |
+| **Free serverless demo storage** | Cloud Run scales to zero when idle and uses ephemeral container disk. | Connect Cloud SQL (`pgvector`) + Cloud Storage (GCS) and set `--min-instances=1` for production. |
 
 ---
 
@@ -172,32 +136,24 @@ All five initial limitations have been addressed in code (**Tesseract Uzbek/Russ
 ```text
 hujjat-qidiruv/
 ├── docker-compose.yml              # PostgreSQL 16 (pgvector) + Django web app
-├── docker-compose.scale.yml        # Optional Redis + horizontal Celery workers
-├── Dockerfile                      # Python 3.12-slim + Tesseract OCR (uzb/uzb_cyrl/rus/eng) + ONNX
-├── Dockerfile.cloudrun             # Google Cloud Run image (ONNX INT8 + pre-indexed sample PDFs)
-├── cloudbuild.yaml                 # GCP Cloud Build CI/CD auto-deploy pipeline
-├── entrypoint.sh                   # Migrations, collectstatic, and Gunicorn startup
-├── requirements.txt                # Python dependencies
-├── config/                         # Django settings, URLs, and Celery config
+├── docker-compose.scale.yml        # Optional Redis + Celery workers
+├── Dockerfile                      # Local/Docker image (Tesseract OCR + ONNX Runtime)
+├── Dockerfile.cloudrun             # Google Cloud Run image (pre-indexed sample PDFs)
+├── cloudbuild.yaml                 # GCP Cloud Build auto-deploy config
 ├── search_app/
-│   ├── models.py                   # Document (session isolation, OCR/tables), DocumentPage, DocumentChunk (page_end)
-│   ├── migrations/                 # PostgreSQL + pgvector HNSW migrations (0001–0003)
-│   ├── migrations_sqlite/          # Cloud Run SQLite migrations (0001–0003)
-│   ├── tasks.py                    # Celery async indexing task
+│   ├── models.py                   # Document, DocumentPage, DocumentChunk
 │   ├── services/
-│   │   ├── pdf_extractor.py        # PyMuPDF + Markdown table extractor + Tesseract OCR fallback
-│   │   ├── text_processing.py      # Normalization, header/noise filtering, chunking, cross-page bridges, concepts
-│   │   ├── embeddings.py           # Local multilingual-e5-base (ONNX INT8 / PyTorch / CUDA)
-│   │   ├── reranker.py             # Two-stage Cross-Encoder reranker (ONNX INT8)
-│   │   ├── indexer.py              # Indexing pipeline, background worker, and Celery dispatcher
-│   │   ├── search.py               # Default Hybrid (Dense + Multilingual Lexical Noisy-OR) + Cross-Encoder
-│   │   └── highlighter.py          # Direct stems, cross-lingual synonyms, and semantic sentence highlighting
-│   ├── views.py                    # Web UI, per-session privacy, and JSON API endpoints
-│   ├── templates/ & static/        # Multilingual UI (UZ / EN / RU), Light/Dark/System themes, drag-and-drop upload, page modal
-│   ├── management/commands/        # load_samples.py — indexes PDFs from sample_docs/
-│   └── tests/                      # 21 unit & integration tests (OCR, tables, cross-page, reranker, cross-lingual)
-├── sample_docs/                    # 7 official Uzbek PDF documents
-├── docs/screenshots/               # Live browser screenshots
-├── README.md                       # English documentation
-└── README.uz.md                    # Full Uzbek documentation
+│   │   ├── pdf_extractor.py        # PyMuPDF text, Markdown tables & Tesseract OCR
+│   │   ├── text_processing.py      # Normalization, chunking, cross-page bridges, concepts
+│   │   ├── embeddings.py           # Local multilingual-e5-base (ONNX Runtime / PyTorch)
+│   │   ├── reranker.py             # Cross-Encoder reranker (ONNX INT8)
+│   │   ├── indexer.py              # Background & Celery indexing pipeline
+│   │   ├── search.py               # Hybrid search (Dense + Lexical) + Cross-Encoder
+│   │   └── highlighter.py          # Direct, cross-lingual synonym & sentence highlights
+│   ├── templates/ & static/        # UZ/EN/RU UI, Light/Dark/System themes, upload & modal
+│   └── tests/                      # 21 unit & integration tests
+├── sample_docs/                    # 7 official Uzbek PDFs
+├── docs/screenshots/               # Live UI screenshots
+├── README.md                       # English guide
+└── README.uz.md                    # Uzbek guide
 ```

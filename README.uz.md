@@ -8,6 +8,8 @@ Ilova **to'liq ochiq manbali (open-source)** model va kutubxonalarga tayanadi �
 
 ![Asosiy sahifa va yuklangan hujjatlar ro'yxati](docs/screenshots/00_asosiy_sahifa_va_hujjatlar.png)
 
+![Qorong'i rejim va inglizchadan o'zbekchaga qidiruv](docs/screenshots/00_dark_mode.png)
+
 ---
 
 ## 1. Ishga tushirish, portlar va loyihani yopish yo'riqnomasi
@@ -148,7 +150,7 @@ Foydalanuvchi istasa interfeysdan *"Faqat ma'no bo'yicha (Semantik)"* rejimiga h
 
 ## 4. Sinov natijalari (7 ta rasmiy o'zbekcha hujjat, 5 ta so'rov va skrinshotlar)
 
-Sinov uchun `sample_docs/` papkasidagi 7 ta rasmiy o'zbek tilidagi PDF hujjat (jami **189 sahifa**, **579 bo'lak**) indekslangan:
+Sinov uchun `sample_docs/` papkasidagi 7 ta rasmiy o'zbek tilidagi PDF hujjat (jami **189 sahifa**, **799 bo'lak**) indekslangan:
 - `O‘RQ-707 11.08.2021.pdf` — *«Rasmiy statistika to'g'risida»gi Qonun* (13 sahifa)
 - `PF-190 10.09.2026.pdf` (57 sahifa)
 - `PF-27 24.02.2025.pdf` (27 sahifa)
@@ -158,27 +160,27 @@ Sinov uchun `sample_docs/` papkasidagi 7 ta rasmiy o'zbek tilidagi PDF hujjat (j
 - `odob-axloq-qoidalari_p15399.pdf` — *Odob-axloq qoidalari* (10 sahifa)
 
 ### 4.1. So'rov: *"ish haqi qanday hisoblanadi"*
-- **Natija:** **#1** `jamoa-shartnomasi_p12846.pdf`, **16-sahifa** (**95,7%**, `cos: 0.8484`) — xodimning saqlanib qoladigan ish haqi va mehnatga haq to'lash qoidalari; **#2** 17-sahifa (**95,2%**).
+- **Natija:** **#1** `jamoa-shartnomasi_p12846.pdf`, **16-sahifa** (**95,5%**, `cos: 0.8476`) — xodimning saqlanib qoladigan ish haqi va mehnatga haq to'lash qoidalari.
 
 ![So'rov 1: ish haqi qanday hisoblanadi](docs/screenshots/01_ish_haqi.png)
 
 ### 4.2. So'rov: *"soqolni"* (kam uchraydigan aniq kalit so'z)
-- **Natija:** **#1** `kiyinish-etikasi_p63727.pdf`, **2-sahifa** (**82,2%**, `leksik: 100,0%`) — *"shuningdek **soqolni** o'stirgan holda ishga kelish mumkin emas"* jumlasi 579 ta bo'lak ichidan 1-o'rinda topilib, so'z sariq rangda ajratib ko'rsatilgan.
+- **Natija:** **#1** `kiyinish-etikasi_p63727.pdf`, **2-sahifa** (**83,0%**, `leksik: 100%`) — *"shuningdek **soqolni** o'stirgan holda ishga kelish mumkin emas"* jumlasi 799 ta bo'lak ichidan 1-o'rinda topilib, so'z sariq rangda ajratib ko'rsatilgan.
 
 ![So'rov 2: soqolni](docs/screenshots/02_soqolni_kiyinish_etikasi.png)
 
-### 4.3. So'rov: *"rasmiy statistika ma'lumotlari maxfiyligi"*
-- **Natija:** **#1** `O‘RQ-707 11.08.2021.pdf`, **10-sahifa** (**96,6%**, `cos: 0.8530`) — maxfiy ma'lumotlardan foydalanish va rasmiy statistika maxfiyligi qoidalari.
+### 4.3. So'rov (RU → UZ, Qorong'i rejim): *"конфиденциальность статистики"*
+- **Natija:** **#1** `O‘RQ-707 11.08.2021.pdf`, **10-sahifa** (**87,7%**, `273 ms`) — rus tilidagi so'rov orqali o'zbekcha *"maxfiy statistika"* qoidalari topilib yashil rangda ajratilgan.
 
-![So'rov 3: rasmiy statistika ma'lumotlari maxfiyligi](docs/screenshots/03_statistika_maxfiyligi.png)
+![So'rov 3: statistika maxfiyligi (RU -> UZ)](docs/screenshots/03_statistika_maxfiyligi.png)
 
-### 4.4. So'rov: *"odob axloq qoidalari manfaatlar to'qnashuvi"*
-- **Natija:** **#1** `odob-axloq-qoidalari_p15399.pdf`, **9-sahifa** (**90,2%**, `cos: 0.8210`) — manfaatlar to'qnashuvini oldini olish va bartaraf etish tartibi.
+### 4.4. So'rov (EN → UZ + Cross-Encoder): *"conflict of interest ethics"*
+- **Natija:** **#1** `odob-axloq-qoidalari_p15399.pdf`, **9-sahifa** (**64,1%**, `Cross-Encoder`) — inglizcha so'rov orqali o'zbekcha *"Manfaatlar to'qnashuvi"* va *"Odob-axloq"* bandlari topilgan.
 
-![So'rov 4: odob axloq qoidalari manfaatlar to'qnashuvi](docs/screenshots/04_odob_axloq_manfaatlar.png)
+![So'rov 4: odob-axloq va manfaatlar to'qnashuvi (EN -> UZ)](docs/screenshots/04_odob_axloq_manfaatlar.png)
 
 ### 4.5. So'rov: *"yillik dam olish kunlari muddati"* (ma'noviy parafraza → *"mehnat ta'tili"*)
-- **Natija:** **#1** `jamoa-shartnomasi_p12846.pdf`, **13-sahifa** (**89,8%**, `cos: 0.8374`) — *"dam olish kuni"* (sariq) va ma'nodosh *"mehnat ta'tili / ta'tillar — 27 kalendar kundan iborat"* (yashil) birgalikda ajratib ko'rsatilgan.
+- **Natija:** **#1** `jamoa-shartnomasi_p12846.pdf`, **27-sahifa** (**94,5%**, `cos: 0.8460`) — *"dam olish"* va ma'nodosh *"mehnat ta'tili"* qoidalari birgalikda ajratib ko'rsatilgan.
 
 ![So'rov 5: yillik dam olish kunlari muddati](docs/screenshots/05_dam_olish_tatili.png)
 
