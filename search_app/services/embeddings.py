@@ -1,12 +1,14 @@
-"""Multilingual dense embedding service with ONNX INT8 CPU acceleration.
+"""Multilingual dense embedding service with direct ONNX Runtime INT8 acceleration.
 
 Uses open-source `intfloat/multilingual-e5-base` locally with zero paid API keys.
-Prefers ONNX INT8 quantized weights (~278 MB, 2-3x faster on CPU, faster cold start)
-with automatic fallback to FP32 ONNX or PyTorch (and CUDA GPU when available).
+Prefers direct `onnxruntime` INT8 quantized inference (~278 MB, 2-3x faster on CPU,
+zero optimum/PyTorch version coupling) with automatic fallback to FP32 ONNX or
+PyTorch (`SentenceTransformer`, with CUDA GPU auto-detection when available).
 """
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from typing import Iterable
 
@@ -23,8 +25,103 @@ def _preferred_onnx_file(model_name: str) -> str | None:
     return None
 
 
+def _has_nvidia_device() -> bool:
+    """Fast check for an attached NVIDIA GPU without importing PyTorch on CPU hosts."""
+    return os.path.exists("/dev/nvidia0") or os.path.exists("/dev/nvidiactl")
+
+
+class _DirectOnnxEmbedder:
+    """Lightweight mean-pooling + L2-normalizing embedder backed by onnxruntime."""
+
+    def __init__(self, model_name: str, onnx_file: str, max_length: int = 512) -> None:
+        import onnxruntime as ort
+        from huggingface_hub import hf_hub_download
+        from transformers import AutoTokenizer
+
+        self.model_name = model_name
+        self.onnx_file = onnx_file
+        self.max_length = max_length
+
+        onnx_path = hf_hub_download(repo_id=model_name, filename=onnx_file)
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+
+        sess_options = ort.SessionOptions()
+        sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        cpu_threads = max(1, min(os.cpu_count() or 2, 4))
+        sess_options.intra_op_num_threads = cpu_threads
+        sess_options.inter_op_num_threads = 1
+
+        self.session = ort.InferenceSession(
+            onnx_path,
+            sess_options=sess_options,
+            providers=["CPUExecutionProvider"],
+        )
+        self._input_names = {inp.name for inp in self.session.get_inputs()}
+
+        # Determine embedding dimension from ONNX output shape (fallback to probe)
+        out_shape = self.session.get_outputs()[0].shape
+        dim = out_shape[-1] if out_shape and isinstance(out_shape[-1], int) else None
+        if dim is None:
+            probe = self.encode(["test"], batch_size=1, normalize_embeddings=True)
+            dim = int(probe.shape[-1])
+        self._dim = int(dim)
+
+    def get_sentence_embedding_dimension(self) -> int:
+        return self._dim
+
+    def encode(
+        self,
+        sentences: str | list[str],
+        batch_size: int = 32,
+        normalize_embeddings: bool = True,
+        show_progress_bar: bool = False,
+    ) -> np.ndarray:
+        del show_progress_bar
+        single_input = isinstance(sentences, str)
+        texts = [sentences] if single_input else list(sentences)
+        if not texts:
+            return np.zeros((0, self._dim), dtype=np.float32)
+
+        batches: list[np.ndarray] = []
+        for start in range(0, len(texts), max(1, batch_size)):
+            batch_texts = texts[start : start + max(1, batch_size)]
+            encoded = self.tokenizer(
+                batch_texts,
+                padding=True,
+                truncation=True,
+                max_length=self.max_length,
+                return_tensors="np",
+            )
+            feeds = {
+                name: np.asarray(val, dtype=np.int64)
+                for name, val in encoded.items()
+                if name in self._input_names
+            }
+            outputs = self.session.run(None, feeds)
+            token_embeddings = np.asarray(outputs[0], dtype=np.float32)
+
+            if token_embeddings.ndim == 3:
+                attention_mask = np.asarray(
+                    encoded["attention_mask"], dtype=np.float32
+                )[..., None]
+                summed = (token_embeddings * attention_mask).sum(axis=1)
+                counts = np.clip(attention_mask.sum(axis=1), 1e-9, None)
+                pooled = summed / counts
+            else:
+                pooled = token_embeddings
+
+            if normalize_embeddings:
+                norms = np.linalg.norm(pooled, axis=1, keepdims=True)
+                pooled = pooled / np.clip(norms, 1e-12, None)
+
+            batches.append(pooled.astype(np.float32, copy=False))
+
+        result = np.vstack(batches) if len(batches) > 1 else batches[0]
+        return result[0] if single_input else result
+
+
 class EmbeddingService:
-    """Thread-safe lazy singleton wrapper around SentenceTransformer."""
+    """Thread-safe lazy singleton wrapper around ONNX Runtime / SentenceTransformer."""
 
     _instance: "EmbeddingService | None" = None
     _init_lock = threading.Lock()
@@ -53,30 +150,38 @@ class EmbeddingService:
         return "e5" in self.model_name.lower()
 
     def _load_onnx_or_torch(self):
-        from sentence_transformers import SentenceTransformer
+        # Use CUDA GPU via PyTorch when an NVIDIA device is attached
+        if _has_nvidia_device():
+            try:
+                import torch
+                from sentence_transformers import SentenceTransformer
 
-        # Use GPU via PyTorch if a CUDA GPU is present
-        try:
-            import torch
-
-            if torch.cuda.is_available():
-                logger.info("CUDA GPU aniqlandi — PyTorch GPU rejimida yuklanmoqda: %s", self.model_name)
-                self.active_backend = "torch-cuda"
-                return SentenceTransformer(self.model_name, device="cuda")
-        except Exception:  # noqa: BLE001
-            pass
+                if torch.cuda.is_available():
+                    logger.info(
+                        "CUDA GPU aniqlandi — PyTorch GPU rejimida yuklanmoqda: %s",
+                        self.model_name,
+                    )
+                    self.active_backend = "torch-cuda"
+                    return SentenceTransformer(self.model_name, device="cuda")
+            except Exception:  # noqa: BLE001
+                pass
 
         if self.backend == "onnx":
             onnx_file = _preferred_onnx_file(self.model_name)
-            attempts = []
+            attempts: list[tuple[str, str]] = []
             if onnx_file:
-                attempts.append(("onnx-int8", {"backend": "onnx", "model_kwargs": {"file_name": onnx_file}}))
-            attempts.append(("onnx-fp32", {"backend": "onnx", "model_kwargs": {"file_name": "onnx/model.onnx"}}))
+                attempts.append(("onnx-int8", onnx_file))
+            attempts.append(("onnx-fp32", "onnx/model.onnx"))
 
-            for label, kwargs in attempts:
+            for label, weight_file in attempts:
                 try:
-                    logger.info("Embedding modeli (%s) yuklanmoqda: %s", label, self.model_name)
-                    model = SentenceTransformer(self.model_name, device="cpu", **kwargs)
+                    logger.info(
+                        "Embedding modeli (%s) yuklanmoqda: %s [%s]",
+                        label,
+                        self.model_name,
+                        weight_file,
+                    )
+                    model = _DirectOnnxEmbedder(self.model_name, weight_file)
                     self.active_backend = label
                     return model
                 except Exception as exc:  # noqa: BLE001
@@ -85,6 +190,8 @@ class EmbeddingService:
                         label,
                         exc,
                     )
+
+        from sentence_transformers import SentenceTransformer
 
         logger.info("Embedding modeli (torch-cpu) yuklanmoqda: %s", self.model_name)
         self.active_backend = "torch-cpu"

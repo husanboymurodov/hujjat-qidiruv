@@ -1,13 +1,15 @@
-"""Two-stage multilingual Cross-Encoder reranker with ONNX INT8 acceleration.
+"""Two-stage multilingual Cross-Encoder reranker with direct ONNX INT8 acceleration.
 
 Evaluates (query, passage) pairs jointly with full cross-attention to refine
-top candidates from stage-1 retrieval on nuanced Uzbek paraphrases and complex
-multi-clause questions.
+top candidates from stage-1 retrieval on nuanced multilingual paraphrases and
+complex multi-clause questions. Runs directly on `onnxruntime` (zero optimum
+coupling) with automatic PyTorch `CrossEncoder` fallback.
 """
 from __future__ import annotations
 
 import logging
 import math
+import os
 import platform
 import threading
 
@@ -34,8 +36,76 @@ def _sigmoid(x: float) -> float:
     return z / (1.0 + z)
 
 
+class _DirectOnnxCrossEncoder:
+    """Lightweight Cross-Encoder backed directly by onnxruntime."""
+
+    def __init__(self, model_name: str, onnx_file: str, max_length: int = 512) -> None:
+        import onnxruntime as ort
+        from huggingface_hub import hf_hub_download
+        from transformers import AutoTokenizer
+
+        self.model_name = model_name
+        self.onnx_file = onnx_file
+        self.max_length = max_length
+
+        onnx_path = hf_hub_download(repo_id=model_name, filename=onnx_file)
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+
+        sess_options = ort.SessionOptions()
+        sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        cpu_threads = max(1, min(os.cpu_count() or 2, 4))
+        sess_options.intra_op_num_threads = cpu_threads
+        sess_options.inter_op_num_threads = 1
+
+        self.session = ort.InferenceSession(
+            onnx_path,
+            sess_options=sess_options,
+            providers=["CPUExecutionProvider"],
+        )
+        self._input_names = {inp.name for inp in self.session.get_inputs()}
+
+    def predict(
+        self,
+        pairs: list[tuple[str, str]],
+        batch_size: int = 16,
+        show_progress_bar: bool = False,
+    ) -> np.ndarray:
+        del show_progress_bar
+        if not pairs:
+            return np.zeros((0,), dtype=np.float32)
+
+        scores: list[np.ndarray] = []
+        for start in range(0, len(pairs), max(1, batch_size)):
+            batch = pairs[start : start + max(1, batch_size)]
+            queries = [q for q, _ in batch]
+            passages = [p for _, p in batch]
+            encoded = self.tokenizer(
+                queries,
+                passages,
+                padding=True,
+                truncation=True,
+                max_length=self.max_length,
+                return_tensors="np",
+            )
+            feeds = {
+                name: np.asarray(val, dtype=np.int64)
+                for name, val in encoded.items()
+                if name in self._input_names
+            }
+            logits = np.asarray(self.session.run(None, feeds)[0], dtype=np.float32)
+            if logits.ndim == 2 and logits.shape[1] == 1:
+                logits = logits[:, 0]
+            elif logits.ndim == 2 and logits.shape[1] >= 2:
+                logits = logits[:, 1]
+            else:
+                logits = logits.reshape(-1)
+            scores.append(logits)
+
+        return np.concatenate(scores) if len(scores) > 1 else scores[0]
+
+
 class RerankerService:
-    """Thread-safe lazy singleton wrapper around SentenceTransformers CrossEncoder."""
+    """Thread-safe lazy singleton wrapper around ONNX Runtime / CrossEncoder."""
 
     _instance: "RerankerService | None" = None
     _init_lock = threading.Lock()
@@ -64,22 +134,22 @@ class RerankerService:
         return self._model is not None
 
     def _load_onnx_or_torch(self):
-        from sentence_transformers import CrossEncoder
-
         if self.backend == "onnx":
             onnx_file = _preferred_reranker_onnx_file(self.model_name)
-            attempts = []
+            attempts: list[tuple[str, str]] = []
             if onnx_file:
-                attempts.append(
-                    ("onnx-int8", {"backend": "onnx", "model_kwargs": {"file_name": onnx_file}})
-                )
-            attempts.append(
-                ("onnx-fp32", {"backend": "onnx", "model_kwargs": {"file_name": "onnx/model.onnx"}})
-            )
-            for label, kwargs in attempts:
+                attempts.append(("onnx-int8", onnx_file))
+            attempts.append(("onnx-fp32", "onnx/model.onnx"))
+
+            for label, weight_file in attempts:
                 try:
-                    logger.info("Cross-Encoder reranker (%s) yuklanmoqda: %s", label, self.model_name)
-                    model = CrossEncoder(self.model_name, device="cpu", **kwargs)
+                    logger.info(
+                        "Cross-Encoder reranker (%s) yuklanmoqda: %s [%s]",
+                        label,
+                        self.model_name,
+                        weight_file,
+                    )
+                    model = _DirectOnnxCrossEncoder(self.model_name, weight_file)
                     self.active_backend = label
                     return model
                 except Exception as exc:  # noqa: BLE001
@@ -88,6 +158,8 @@ class RerankerService:
                         label,
                         exc,
                     )
+
+        from sentence_transformers import CrossEncoder
 
         logger.info("Cross-Encoder reranker (torch-cpu) yuklanmoqda: %s", self.model_name)
         self.active_backend = "torch-cpu"

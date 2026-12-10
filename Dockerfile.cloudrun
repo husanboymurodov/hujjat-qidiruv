@@ -28,9 +28,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
-# CPU-only PyTorch (>=2.6 required by optimum/onnxruntime) to keep the Cloud Run image lean
+# Install CPU-only PyTorch fallback (direct onnxruntime handles normal ONNX INT8 inference)
 RUN pip install --upgrade pip && \
-    pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6.0,<3.0.0"
+    pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
 
 COPY requirements.txt .
 RUN pip install -r requirements.txt
