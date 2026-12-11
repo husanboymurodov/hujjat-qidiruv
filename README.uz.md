@@ -31,15 +31,35 @@ docker compose up --build -d
 ### 1.2. Qaysi portda ochiladi?
 
 - **Standart port:** `8000` → brauzerda **`http://localhost:8000`** manzilini oching.
-- **Agar 8000-port band bo'lsa**, `APP_PORT` orqali boshqa port belgilashingiz mumkin (masalan, `8088`):
+- **Agar 8000-port (yoki 5433) band bo'lsa**, `APP_PORT` / `POSTGRES_HOST_PORT` orqali boshqa port belgilashingiz mumkin:
   ```bash
-  APP_PORT=8088 docker compose up --build -d
+  APP_PORT=8090 POSTGRES_HOST_PORT=5433 docker compose up --build -d
   ```
-  Bu holda ilova **`http://localhost:8088`** manzilida ochiladi.
+- **PostgreSQL bazasini ko'rish** (DBeaver, Antigravity IDE / VS Code SQLTools yoki `psql`):
+  - Host: `localhost`, Port: `5433`, DB: `hujjat_qidiruv`, User/Parol: `postgres` / `postgres`
+  - Terminalda: `docker compose exec db psql -U postgres -d hujjat_qidiruv`
 - Server loglarini real vaqtda kuzatish uchun:
   ```bash
   docker compose logs -f web
   ```
+
+### 1.2.1. Docker'siz lokal Python'da ishga tushirish
+**Python 3.12** tavsiya etiladi (`onnxruntime` va `psycopg-binary` wheel'lari Python 3.15+ uchun hali chiqmagan bo'lishi mumkin):
+```bash
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+pip install torch
+pip install -r requirements.txt
+
+export DB_BACKEND=sqlite
+export DJANGO_DEBUG=True
+export HF_HUB_DISABLE_XET=1    # Hugging Face 0% da to'xtab qolishini oldini oladi
+
+python manage.py migrate
+python manage.py load_samples
+python manage.py runserver 8090
+```
+- Lokal SQLite baza `data/db.sqlite3` faylida saqlanadi (`sqlite3 data/db.sqlite3` yoki DBeaver / SQLite Viewer bilan ko'rish mumkin).
 
 ### 1.3. Tayyor 7 ta o'zbekcha namuna hujjatlarni yuklash (ixtiyoriy)
 

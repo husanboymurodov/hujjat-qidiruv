@@ -32,9 +32,9 @@ docker compose up --build -d
 ```
 
 - **Default URL:** **`http://localhost:8000`**
-- **Custom port** (if `8000` is busy):
+- **Custom ports** (if `8000` or `5433` is already in use):
   ```bash
-  APP_PORT=8088 docker compose up --build -d
+  APP_PORT=8090 POSTGRES_HOST_PORT=5433 docker compose up --build -d
   ```
 - **View logs:** `docker compose logs -f web`
 - **Load the 7 sample Uzbek PDFs (optional):**
@@ -45,6 +45,27 @@ docker compose up --build -d
   ```bash
   docker compose exec web python manage.py test -v 2
   ```
+- **Inspect PostgreSQL** (DBeaver, Antigravity IDE / VS Code SQLTools, or `psql`):
+  - Host: `localhost`, Port: `5433`, DB: `hujjat_qidiruv`, User/Pass: `postgres` / `postgres`
+  - Terminal: `docker compose exec db psql -U postgres -d hujjat_qidiruv`
+
+### Local Python Setup (Without Docker)
+Requires **Python 3.12** (recommended — `onnxruntime` and `psycopg-binary` wheels may not yet exist for Python 3.15+):
+```bash
+uv venv --python 3.12 .venv    # or: python3.12 -m venv .venv
+source .venv/bin/activate
+pip install torch
+pip install -r requirements.txt
+
+export DB_BACKEND=sqlite
+export DJANGO_DEBUG=True
+export HF_HUB_DISABLE_XET=1    # prevents Hugging Face download stalls at 0%
+
+python manage.py migrate
+python manage.py load_samples  # optional: downloads model (~1.1 GB) once & indexes 7 sample PDFs
+python manage.py runserver 8090
+```
+- Local SQLite file lives at `data/db.sqlite3` (inspect with `sqlite3 data/db.sqlite3`, DBeaver, or SQLite Viewer).
 
 ### Stop / Shut Down
 ```bash

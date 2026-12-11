@@ -13,6 +13,7 @@ media/documents/*
 !media/documents/.gitkeep
 .cache/
 .DS_Store
+.vscode/
 .pytest_cache/
 .coverage
 htmlcov/

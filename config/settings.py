@@ -113,14 +113,20 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+_HAS_STATIC_MANIFEST = (STATIC_ROOT / "staticfiles.json").exists()
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
     },
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        "BACKEND": (
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if (not DEBUG and _HAS_STATIC_MANIFEST)
+            else "django.contrib.staticfiles.storage.StaticFilesStorage"
+        ),
     },
 }
+WHITENOISE_USE_FINDERS = DEBUG or not _HAS_STATIC_MANIFEST
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
