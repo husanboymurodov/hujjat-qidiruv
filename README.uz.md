@@ -31,12 +31,12 @@ docker compose up --build -d
 ### 1.2. Qaysi portda ochiladi?
 
 - **Standart port:** `8000` → brauzerda **`http://localhost:8000`** manzilini oching.
-- **Agar 8000-port (yoki 5433) band bo'lsa**, `APP_PORT` / `POSTGRES_HOST_PORT` orqali boshqa port belgilashingiz mumkin:
+- **Agar 8000-port (yoki 5432) band bo'lsa**, `APP_PORT` / `POSTGRES_HOST_PORT` orqali boshqa port belgilashingiz mumkin:
   ```bash
   APP_PORT=8090 POSTGRES_HOST_PORT=5433 docker compose up --build -d
   ```
 - **PostgreSQL bazasini ko'rish** (DBeaver, Antigravity IDE / VS Code SQLTools yoki `psql`):
-  - Host: `localhost`, Port: `5433`, DB: `hujjat_qidiruv`, User/Parol: `postgres` / `postgres`
+  - Host: `localhost`, Port: `5432`, DB: `hujjat_qidiruv`, User/Parol: `postgres` / `postgres`
   - Terminalda: `docker compose exec db psql -U postgres -d hujjat_qidiruv`
 - Server loglarini real vaqtda kuzatish uchun:
   ```bash

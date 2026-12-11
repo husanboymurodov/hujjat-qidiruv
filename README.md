@@ -32,7 +32,7 @@ docker compose up --build -d
 ```
 
 - **Default URL:** **`http://localhost:8000`**
-- **Custom ports** (if `8000` or `5433` is already in use):
+- **Custom ports** (if `8000` or `5432` is already in use):
   ```bash
   APP_PORT=8090 POSTGRES_HOST_PORT=5433 docker compose up --build -d
   ```
@@ -46,7 +46,7 @@ docker compose up --build -d
   docker compose exec web python manage.py test -v 2
   ```
 - **Inspect PostgreSQL** (DBeaver, Antigravity IDE / VS Code SQLTools, or `psql`):
-  - Host: `localhost`, Port: `5433`, DB: `hujjat_qidiruv`, User/Pass: `postgres` / `postgres`
+  - Host: `localhost`, Port: `5432`, DB: `hujjat_qidiruv`, User/Pass: `postgres` / `postgres`
   - Terminal: `docker compose exec db psql -U postgres -d hujjat_qidiruv`
 
 ### Local Python Setup (Without Docker)
