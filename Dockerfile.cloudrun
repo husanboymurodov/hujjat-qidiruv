@@ -4,6 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     HF_HOME=/app/.cache/huggingface \
+    HF_HUB_DISABLE_XET=1 \
     DB_BACKEND=sqlite \
     SQLITE_PATH=/app/data/db.sqlite3 \
     EMBEDDING_MODEL=intfloat/multilingual-e5-base \
@@ -18,8 +19,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# 1. System packages (cached across builds)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
     fonts-dejavu-core \
     tesseract-ocr \
     tesseract-ocr-uzb \
@@ -28,25 +29,37 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
-# Install CPU-only PyTorch fallback (direct onnxruntime handles normal ONNX INT8 inference)
+# 2. Ultra-lean Python dependencies (pure ONNX Runtime — no PyTorch/scipy/scikit-learn)
+COPY requirements.cloudrun.txt .
 RUN pip install --upgrade pip && \
-    pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+    pip install -r requirements.cloudrun.txt
 
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# 3. Pre-download BOTH ONNX INT8 (for Cloud Run AVX512-VNNI CPUs) and ONNX FP32
+#    (for AVX2 CPUs) plus tokenizers BEFORE `COPY . .` so Docker caches this layer
+#    across code edits and Cloud Run never hits Hugging Face at runtime.
+RUN mkdir -p /app/.cache/huggingface && \
+    python -c "from huggingface_hub import hf_hub_download; from transformers import AutoTokenizer; \
+    e5 = 'intfloat/multilingual-e5-base'; \
+    AutoTokenizer.from_pretrained(e5); \
+    hf_hub_download(e5, 'onnx/model_qint8_avx512_vnni.onnx'); \
+    hf_hub_download(e5, 'onnx/model.onnx'); \
+    rr = 'cross-encoder/mmarco-mMiniLMv2-L12-H384-v1'; \
+    AutoTokenizer.from_pretrained(rr); \
+    hf_hub_download(rr, 'onnx/model_quint8_avx2.onnx'); \
+    print('All ONNX models and tokenizers pre-cached!')"
 
+# 4. Copy app code and pre-index the 7 official Stat.uz PDFs
 COPY . .
 
 RUN chmod +x /app/entrypoint.sh && \
-    mkdir -p /app/media/documents /app/staticfiles /app/.cache/huggingface /app/data
+    mkdir -p /app/media/documents /app/staticfiles /app/data && \
+    HF_HUB_OFFLINE=1 python manage.py collectstatic --noinput && \
+    HF_HUB_OFFLINE=1 python manage.py migrate --noinput && \
+    HF_HUB_OFFLINE=1 python manage.py load_samples && \
+    HF_HUB_OFFLINE=1 python -c "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); os.environ['START_INDEXER_WORKER']='False'; django.setup(); from search_app.services.embeddings import EmbeddingService; from search_app.services.reranker import RerankerService; e = EmbeddingService.get_instance(); e.load_model(); r = RerankerService.get_instance(); r.load_model(); print(f'Verified offline ONNX backends: embedder={e.active_backend}, reranker={r.active_backend}'); assert e.active_backend.startswith('onnx'); assert r.active_backend == 'onnx-int8'"
 
-# Pre-download ONNX embedding + cross-encoder models, collect static files,
-# pre-index the 7 official Stat.uz Uzbek PDFs, and assert ONNX Runtime is active
-# during image build so Cloud Run cold starts are fast and immediately searchable.
-RUN python manage.py collectstatic --noinput && \
-    python manage.py migrate --noinput && \
-    python manage.py load_samples && \
-    python -c "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); os.environ['START_INDEXER_WORKER']='False'; django.setup(); from search_app.services.embeddings import EmbeddingService; from search_app.services.reranker import RerankerService; e = EmbeddingService.get_instance(); e.load_model(); r = RerankerService.get_instance(); r.load_model(); print(f'Verified backends: embedder={e.active_backend}, reranker={r.active_backend}'); assert e.active_backend.startswith('onnx'), f'Expected onnx embedder, got {e.active_backend}'; assert r.active_backend == 'onnx-int8', f'Expected onnx-int8 reranker, got {r.active_backend}'"
+# Stay 100% offline at runtime so cold starts skip Hugging Face HTTP metadata checks
+ENV HF_HUB_OFFLINE=1
 
 EXPOSE 8080
 

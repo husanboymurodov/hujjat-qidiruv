@@ -1,10 +1,24 @@
 steps:
+  # Pull previous :latest image to reuse cached OS, pip, and ONNX model layers
+  - name: "gcr.io/cloud-builders/docker"
+    id: "PullCache"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - "docker pull ${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:latest || exit 0"
+
   - name: "gcr.io/cloud-builders/docker"
     id: "Build"
+    env:
+      - "DOCKER_BUILDKIT=1"
     args:
       - "build"
       - "-f"
       - "Dockerfile.cloudrun"
+      - "--cache-from"
+      - "${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:latest"
+      - "--build-arg"
+      - "BUILDKIT_INLINE_CACHE=1"
       - "-t"
       - "${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}"
       - "-t"
@@ -37,7 +51,7 @@ steps:
       - "--max-instances=2"
       - "--cpu-boost"
       - "--no-cpu-throttling"
-      - "--set-env-vars=DB_BACKEND=sqlite,EMBEDDING_BACKEND=onnx,RERANKER_ENABLED=True,OCR_ENABLED=True,PRELOAD_MODEL=True,DJANGO_DEBUG=False"
+      - "--set-env-vars=DB_BACKEND=sqlite,EMBEDDING_BACKEND=onnx,RERANKER_ENABLED=True,OCR_ENABLED=True,PRELOAD_MODEL=True,HF_HUB_OFFLINE=1,DJANGO_DEBUG=False"
       - "--quiet"
 
 images:
